@@ -311,6 +311,16 @@
   .config-add-row { display: flex; gap: 8px; }
   .config-add-row input { flex: 1; }
 
+  .emp-nombre { display: block; font-family: 'Montserrat', 'Inter', sans-serif; font-weight: 700; font-size: 19px; letter-spacing: .01em; margin: 0 0 4px; cursor: pointer; }
+  #panel-empleados .card .emp-nombre { color: #14161B; }
+  .emp-nombre .dot { width: 11px; height: 11px; margin-right: 10px; vertical-align: 2px; }
+  .emp-flecha { margin-left: 4px; }
+  .emp-flecha { font-size: 12px; font-weight: 400; color: #6B6A63; }
+  .emp-prueba { font-weight: 500; font-size: 12px; color: #6B6A63; font-family: 'Inter', sans-serif; }
+  .emp-sub { font-size: 13.5px; margin: 0; }
+  .emp-alerta { font-size: 12.5px; font-weight: 600; color: #C0392B; margin-top: 10px; }
+  .emp-links span { cursor: pointer; color: #6B6A63; text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+  .emp-links span:hover { color: #14161B; }
   .card-shortcuts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 12.5px; font-weight: 600; }
 
   /* ---------- DISTRIBUCIÓN DE GERENCIA: reuniones primero, agenda en el lateral, observaciones abajo ---------- */
@@ -438,6 +448,25 @@
   .cal-chip.Aprobado { background: var(--teal-bg); color: var(--teal); }
   .cal-chip.Pendiente { background: var(--amber-bg); color: var(--amber); border: 1px dashed var(--amber); }
   @media (max-width: 640px) { .cal-day { min-height: 50px; font-size: 10px; } .cal-chip { font-size: 9px; } }
+  #evGrid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  #evGrid .cal-day { min-width: 0; overflow: hidden; }
+  .ev-chip { cursor: pointer; border: 0; width: 100%; text-align: left; font-family: inherit; }
+  .ev-c0 { background: var(--teal-bg); color: var(--teal); }
+  .ev-c1 { background: var(--amber-bg); color: var(--amber); }
+  .ev-c2 { background: rgba(255,255,255,.10); color: #fff; }
+  .ev-c3 { background: rgba(120,200,120,.16); color: var(--green); }
+  .ev-c4 { background: rgba(255,120,100,.16); color: var(--coral); }
+  .cal-day.hoy { border-color: var(--teal); }
+  .cal-day.sel { cursor: pointer; }
+  .ev-item { display: grid; grid-template-columns: 96px 1fr auto; gap: 6px 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .ev-item .ev-fecha { font-weight: 700; font-size: 13px; }
+  .ev-item .ev-hora { color: var(--muted); font-size: 12px; }
+  .ev-item .ev-tit { font-weight: 600; }
+  .ev-item .ev-meta { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .ev-item .ev-notas { color: var(--muted); font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
+  .ev-item.pasado { opacity: .55; }
+  .ev-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
+  @media (max-width: 640px) { .ev-item { grid-template-columns: 1fr auto; } .ev-item .ev-fecha-col { grid-column: 1 / -1; } }
 
   .tag.tipo-medico { background: #EDEBE3; color: #4A4A45; }
   .tag.tipo-licencia { background: #EDEBE3; color: #4A4A45; }
@@ -468,6 +497,7 @@
   <button class="tab-btn" data-tab="fichadas">Control de ingreso</button>
   <button class="tab-btn" data-tab="faltas">Novedades</button>
   <button class="tab-btn" data-tab="informes">Reuniones</button>
+  <button class="tab-btn" data-tab="calendario">Calendario</button>
   <button class="tab-btn" data-tab="observaciones">Observaciones</button>
   <button class="tab-btn" data-tab="evaluaciones">Evaluaciones de desempeño</button>
   <button class="tab-btn" data-tab="reconocimiento">Reconocimiento</button>
@@ -626,6 +656,35 @@
     </div>
     <div class="status" id="statusBp">Cargando...</div>
     <div id="listaBp"></div>
+  </div>
+
+  <div class="tab-panel" id="panel-calendario">
+    <div class="toolbar">
+      <select id="fAreaEv"></select>
+      <select id="fTipoEv"></select>
+      <select id="fGimEv">
+        <option value="">Todos los gimnasios</option>
+        <option value="Active">Active</option>
+        <option value="IM Studio">IM Studio</option>
+        <option value="Impacto">Impacto</option>
+      </select>
+      <button class="btn" id="btnNuevoEv">+ Nuevo evento</button>
+    </div>
+    <div class="sub-tabs" id="subTabsEv">
+      <button class="sub-tab-btn active" data-vista="mes" type="button">Mes</button>
+      <button class="sub-tab-btn" data-vista="lista" type="button">Próximos eventos</button>
+    </div>
+    <div id="evMesView">
+      <div class="cal-nav">
+        <button type="button" id="evPrev">← Anterior</button>
+        <h3 id="evTitulo" style="text-transform:none;"></h3>
+        <button type="button" id="evNext">Siguiente →</button>
+      </div>
+      <div class="cal-grid" id="evGrid"></div>
+    </div>
+    <div id="evListaView" style="display:none;">
+      <div class="card" id="evLista"></div>
+    </div>
   </div>
 
   <div class="tab-panel" id="panel-observaciones">
@@ -940,6 +999,22 @@
               <div class="config-add-row">
                 <input type="text" id="nuevoAspectoFalta" placeholder="Agregar aspecto...">
                 <button class="btn secondary small" id="btnAgregarAspectoFalta">Agregar</button>
+              </div>
+            </div>
+            <div class="config-block">
+              <h4>Áreas del Calendario</h4>
+              <div class="config-chips" id="chipsAreasCal"></div>
+              <div class="config-add-row">
+                <input type="text" id="nuevaAreaCal" placeholder="Agregar área...">
+                <button class="btn secondary small" id="btnAgregarAreaCal">Agregar</button>
+              </div>
+            </div>
+            <div class="config-block">
+              <h4>Tipos de evento del Calendario</h4>
+              <div class="config-chips" id="chipsTiposEv"></div>
+              <div class="config-add-row">
+                <input type="text" id="nuevoTipoEv" placeholder="Agregar tipo...">
+                <button class="btn secondary small" id="btnAgregarTipoEv">Agregar</button>
               </div>
             </div>
           </div>
@@ -1424,6 +1499,55 @@
   </div>
 </div>
 
+<div class="overlay" id="overlayEv">
+  <div class="modal">
+    <h3 id="modalTitleEv">Nuevo evento</h3>
+    <form id="formEv">
+      <div class="form-row">
+        <label for="evTituloIn">Título</label>
+        <input type="text" id="evTituloIn" placeholder="Ej: Reunión de área técnica">
+      </div>
+      <div class="form-grid" style="margin-top:12px;">
+        <div class="form-row">
+          <label for="cevFecha">Fecha</label>
+          <input type="date" id="cevFecha">
+        </div>
+        <div class="form-row">
+          <label for="evHora">Hora (opcional)</label>
+          <input type="time" id="evHora">
+        </div>
+        <div class="form-row">
+          <label for="evArea">Área</label>
+          <select id="evArea"></select>
+        </div>
+        <div class="form-row">
+          <label for="evTipo">Tipo</label>
+          <select id="evTipo"></select>
+        </div>
+        <div class="form-row">
+          <label for="evGim">Gimnasio (opcional)</label>
+          <select id="evGim">
+            <option value="">Todos / no aplica</option>
+            <option value="Active">Active</option>
+            <option value="IM Studio">IM Studio</option>
+            <option value="Impacto">Impacto</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row" style="margin-top:12px;">
+        <label for="cevNotas">Notas (opcional)</label>
+        <textarea id="cevNotas" rows="3" placeholder="Lugar, temas, quiénes participan..."></textarea>
+      </div>
+      <div class="error-text" id="formErrorEv" style="display:none;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn danger" id="btnEliminarEv" style="display:none; margin-right:auto;">Eliminar</button>
+        <button type="button" class="btn secondary" id="btnCancelarEv">Cancelar</button>
+        <button type="button" class="btn" id="btnGuardarEv">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="overlay" id="overlayGerAg">
   <div class="modal">
     <h3 id="modalTitleGerAg">Nueva nota de agenda</h3>
@@ -1614,6 +1738,12 @@ let fichadas = [];
 let gerenciaObservaciones = [];
 let gerenciaReuniones = [];
 let gerenciaAgenda = [];
+let eventosCal = [];
+let evMes = new Date().getMonth(), evAnio = new Date().getFullYear();
+let evVista = 'mes';
+let editingEvId = null;
+let configAreasCal = ['General', 'Técnica', 'Recepción', 'Coordinación'];
+let configTiposEv = ['Reunión de área', 'Evento', 'Reclutamiento', 'Capacitación', 'Otro'];
 let editingGerAgId = null;
 let editingGerObsId = null;
 let editingGerReuId = null;
@@ -1642,6 +1772,7 @@ const K_FICH = 'fichadas-data';
 const K_GER_OBS = 'gerencia-observaciones-data';
 const K_GER_REU = 'gerencia-reuniones-data';
 const K_GER_AGENDA = 'gerencia-agenda-data';
+const K_EVENTOS = 'calendario-eventos-data';
 const K_GER_CLAVE = 'gerencia-clave-data';
 const K_CONFIG = 'config-sistema-data';
 const K_BP_VISTA = 'buenas-practicas-ultima-vista';
@@ -1878,6 +2009,8 @@ async function cargarTodo() {
       if (Array.isArray(cfg.coordinadoresGerencia) && cfg.coordinadoresGerencia.length) configCoordinadoresGerencia = cfg.coordinadoresGerencia;
       if (Array.isArray(cfg.tiposReunion) && cfg.tiposReunion.length) configTiposReunion = cfg.tiposReunion;
       if (Array.isArray(cfg.aspectosFaltas) && cfg.aspectosFaltas.length) configAspectosFaltas = cfg.aspectosFaltas;
+      if (Array.isArray(cfg.areasCal) && cfg.areasCal.length) configAreasCal = cfg.areasCal;
+      if (Array.isArray(cfg.tiposEv) && cfg.tiposEv.length) configTiposEv = cfg.tiposEv;
       // Limpieza única: Durán ya está en Gerencia, no va en Observaciones. La marca evita repetirlo si se vuelve a agregar a propósito.
       if (!cfg.limpiezaDuran) {
         configCoordinadores = configCoordinadores.filter(n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() !== 'duran');
@@ -1888,6 +2021,12 @@ async function cargarTodo() {
   poblarOpcionesTiposReunion();
   poblarOpcionesAspectosFaltas();
   poblarCoordinadoresObs();
+  try {
+    const rEv = await window.storage.get(K_EVENTOS, true);
+    eventosCal = rEv ? JSON.parse(rEv.value) : [];
+  } catch (e) { eventosCal = []; }
+  poblarOpcionesCal();
+  renderEventos();
   poblarCoordinadoresGerReu();
   idsConocidosBp = new Set(buenasPracticas.map(b => b.id));
   poblarSelectEmpleados();
@@ -2226,6 +2365,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
     actualizarSidebarPorTab(btn.dataset.tab);
     if (btn.dataset.tab === 'buenaspracticas') marcarBpComoVisto();
+    if (btn.dataset.tab === 'calendario') refrescarEventosDesdeBase().then(renderEventos);
     if (btn.dataset.tab !== 'gerencia' && gerenciaDesbloqueada) {
       gerenciaDesbloqueada = false;
       document.getElementById('gerenciaContenido').style.display = 'none';
@@ -2310,24 +2450,23 @@ function renderEmpleados() {
     if (desvinculado) {
       alertaHtml = '';
     } else if (dias === null) {
-      alertaHtml = '<span class="alert-badge">Sin reuniones registradas</span>';
+      alertaHtml = '<div class="emp-alerta">Sin reuniones registradas</div>';
     } else if (dias > DIAS_ALERTA) {
-      alertaHtml = `<span class="alert-badge">Hace ${dias} días sin reunión</span>`;
+      alertaHtml = `<div class="emp-alerta">Hace ${dias} días sin reunión</div>`;
     }
 
+    const semTxt = (semLabels[estado] || '').replace(/^[^A-Za-zÁ-ú]+/, '').replace(' — ', ': ');
     return `
-    <div class="card" style="${desvinculado ? 'opacity:0.7;' : ''}">
+    <div class="card emp-card" style="${desvinculado ? 'opacity:0.7;' : ''}">
       <div class="card-head">
         <div>
-          <span class="tag ${claseGimnasio(e.gimnasio)}">${escapeHtml(e.gimnasio)}</span>
-          ${desvinculado ? '' : `<span class="semaforo-badge ${estado}"><span class="dot ${estado}"></span>${semLabels[estado]}</span>`}
-          ${desvinculado ? `<span class="alert-badge">Desvinculado ${e.fechaDesvinculacion ? '(' + fmtFecha(e.fechaDesvinculacion) + ')' : ''}</span>` : ''}
+          <p class="name emp-nombre toggle-link" onclick="toggleBloque('detalle-emp-${e.id}')">${desvinculado ? '' : `<span class="dot ${estado}" title="${escapeHtml(semTxt)}"></span>`}<span>${escapeHtml(e.nombre)}${enPeriodoPrueba ? ' <span class="emp-prueba">(Período de prueba)</span>' : ''}</span> <span class="emp-flecha">▾</span></p>
+          <p class="role emp-sub">${escapeHtml(e.area || 'Sin área asignada')} · ${escapeHtml(e.gimnasio)}</p>
+          ${desvinculado ? `<div class="emp-alerta">Desvinculado ${e.fechaDesvinculacion ? '(' + fmtFecha(e.fechaDesvinculacion) + ')' : ''}</div>` : ''}
           ${alertaHtml}
-          <p class="name toggle-link" onclick="toggleBloque('detalle-emp-${e.id}')">${escapeHtml(e.nombre)}${enPeriodoPrueba ? ' <span style="font-weight:400; font-size:13px; color:var(--muted);">(Período de prueba)</span>' : ''} <span style="font-size:12px;">▾</span></p>
-          <p class="role">${escapeHtml(e.area || 'Sin área asignada')}</p>
-          ${desvinculado ? '' : `<div class="card-shortcuts">
-            <span class="toggle-link" onclick="abrirFicha('${e.id}', 'reuniones')">Reuniones (${nReuniones})</span>
-            <span class="toggle-link" onclick="abrirFicha('${e.id}', 'evaluaciones')">Evaluaciones de desempeño (${nEvaluaciones})</span>
+          ${desvinculado ? '' : `<div class="card-shortcuts emp-links">
+            <span onclick="abrirFicha('${e.id}', 'reuniones')">Reuniones (${nReuniones})</span>
+            <span onclick="abrirFicha('${e.id}', 'evaluaciones')">Evaluaciones (${nEvaluaciones})</span>
           </div>`}
         </div>
         ${desvinculado ? '' : `<div class="card-actions" style="margin-top:0;">
@@ -3582,6 +3721,177 @@ document.getElementById('btnGuardarGerAg').addEventListener('click', async (ev) 
   if (ok) { cerrarModalGerAg(); renderGerenciaAgenda(); }
 });
 
+// --- Calendario (reuniones de área, eventos, reclutamientos) ---
+function poblarOpcionesCal() {
+  const selA = document.getElementById('fAreaEv'), selT = document.getElementById('fTipoEv');
+  const mA = document.getElementById('evArea'), mT = document.getElementById('evTipo');
+  if (!selA || !mA) return;
+  const vA = selA.value, vT = selT.value, vmA = mA.value, vmT = mT.value;
+  const oA = configAreasCal.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+  const oT = configTiposEv.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+  selA.innerHTML = '<option value="">Todas las áreas</option>' + oA;
+  selT.innerHTML = '<option value="">Todos los tipos</option>' + oT;
+  mA.innerHTML = oA; mT.innerHTML = oT;
+  selA.value = vA; selT.value = vT; mA.value = vmA; mT.value = vmT;
+}
+function eventosFiltrados() {
+  const a = document.getElementById('fAreaEv').value;
+  const t = document.getElementById('fTipoEv').value;
+  const g = document.getElementById('fGimEv').value;
+  return eventosCal.filter(e => (!a || e.area === a) && (!t || e.tipo === t) && (!g || e.gimnasio === g))
+    .sort((x, y) => (x.fecha + (x.hora || '')).localeCompare(y.fecha + (y.hora || '')));
+}
+function claseTipoEv(tipo) {
+  const i = configTiposEv.indexOf(tipo);
+  return 'ev-c' + ((i < 0 ? 4 : i) % 5);
+}
+function renderEventos() {
+  if (!document.getElementById('evGrid')) return;
+  if (evVista === 'mes') renderEventosMes(); else renderEventosLista();
+}
+function renderEventosMes() {
+  const evs = eventosFiltrados();
+  const primer = new Date(evAnio, evMes, 1);
+  const ultimo = new Date(evAnio, evMes + 1, 0);
+  const tituloMes = primer.toLocaleDateString('es-AR', { month: 'long' });
+  document.getElementById('evTitulo').textContent = tituloMes.charAt(0).toUpperCase() + tituloMes.slice(1) + ' ' + evAnio;
+  const hoy = hoyLocalISO();
+  let html = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'].map(d => `<div class="cal-dow">${d}</div>`).join('');
+  for (let i = 0; i < primer.getDay(); i++) html += '<div class="cal-day vacio"></div>';
+  for (let dia = 1; dia <= ultimo.getDate(); dia++) {
+    const f = `${evAnio}-${String(evMes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+    const del = evs.filter(e => e.fecha === f);
+    const chips = del.slice(0, 3).map(e => `<button type="button" class="cal-chip ev-chip ${claseTipoEv(e.tipo)}" data-evid="${e.id}" title="${escapeHtml(e.titulo)}">${e.hora ? escapeHtml(e.hora) + ' ' : ''}${escapeHtml(e.titulo)}</button>`).join('');
+    const extra = del.length > 3 ? `<span style="font-size:9px; color: var(--muted);">+${del.length - 3} más</span>` : '';
+    html += `<div class="cal-day sel${f === hoy ? ' hoy' : ''}" data-fecha="${f}"><div class="dnum">${dia}</div>${chips}${extra}</div>`;
+  }
+  document.getElementById('evGrid').innerHTML = html;
+}
+function renderEventosLista() {
+  const evs = eventosFiltrados();
+  const hoy = hoyLocalISO();
+  const futuros = evs.filter(e => e.fecha >= hoy);
+  const pasados = evs.filter(e => e.fecha < hoy).reverse().slice(0, 10);
+  const fila = (e, pasado) => {
+    const [y, m, d] = e.fecha.split('-').map(Number);
+    let dia = new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
+    dia = dia.charAt(0).toUpperCase() + dia.slice(1);
+    return `<div class="ev-item${pasado ? ' pasado' : ''}">
+      <div class="ev-fecha-col"><div class="ev-fecha">${escapeHtml(dia)}</div>${e.hora ? `<div class="ev-hora">${escapeHtml(e.hora)} hs</div>` : ''}</div>
+      <div>
+        <div class="ev-tit">${escapeHtml(e.titulo)}</div>
+        <div class="ev-meta"><span class="ev-tag ${claseTipoEv(e.tipo)}">${escapeHtml(e.tipo || '')}</span><span class="ev-tag ev-c2">${escapeHtml(e.area || '')}</span>${e.gimnasio ? `<span class="ev-tag ev-c2">${escapeHtml(e.gimnasio)}</span>` : ''}</div>
+        ${e.notas ? `<div class="ev-notas">${escapeHtml(e.notas)}</div>` : ''}
+      </div>
+      <button type="button" class="btn secondary small" data-evid="${e.id}">Editar</button>
+    </div>`;
+  };
+  let html = futuros.length ? futuros.map(e => fila(e, false)).join('') : '<div class="empty">No hay eventos próximos con estos filtros.</div>';
+  if (pasados.length) html += '<h4 style="margin:18px 0 0; color:var(--muted);">Anteriores</h4>' + pasados.map(e => fila(e, true)).join('');
+  document.getElementById('evLista').innerHTML = html;
+}
+async function modificarEventos(mutar) {
+  let fresca;
+  try {
+    const r = await window.storage.getStrict(K_EVENTOS);
+    fresca = r ? JSON.parse(r.value) : [];
+  } catch (e) { await customAlert('No se pudo leer el calendario. Revisá tu conexión y probá de nuevo.'); return false; }
+  const nueva = mutar(fresca);
+  try { await window.storage.set(K_EVENTOS, JSON.stringify(nueva), true); }
+  catch (e) { await customAlert('No se pudo guardar. Probá de nuevo.'); return false; }
+  eventosCal = nueva;
+  return true;
+}
+async function refrescarEventosDesdeBase() {
+  try {
+    const r = await window.storage.getStrict(K_EVENTOS);
+    eventosCal = r ? JSON.parse(r.value) : [];
+  } catch (e) { /* se queda con lo que había */ }
+}
+function abrirModalEv(x, fechaInicial) {
+  editingEvId = x ? x.id : null;
+  document.getElementById('modalTitleEv').textContent = x ? 'Editar evento' : 'Nuevo evento';
+  const areaSel = document.getElementById('fAreaEv').value, tipoSel = document.getElementById('fTipoEv').value;
+  const asegurar = (id, v) => { const el = document.getElementById(id); if (v && !Array.from(el.options).some(o => o.value === v)) el.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`); el.value = v || el.options[0].value; };
+  document.getElementById('evTituloIn').value = x ? x.titulo : '';
+  document.getElementById('cevFecha').value = x ? x.fecha : (fechaInicial || hoyLocalISO());
+  document.getElementById('evHora').value = x ? (x.hora || '') : '';
+  asegurar('evArea', x ? x.area : areaSel);
+  asegurar('evTipo', x ? x.tipo : tipoSel);
+  document.getElementById('evGim').value = x ? (x.gimnasio || '') : '';
+  document.getElementById('cevNotas').value = x ? (x.notas || '') : '';
+  document.getElementById('btnEliminarEv').style.display = x ? 'inline-block' : 'none';
+  document.getElementById('formErrorEv').style.display = 'none';
+  document.getElementById('overlayEv').classList.add('open');
+  setTimeout(() => document.getElementById('evTituloIn').focus(), 50);
+}
+function cerrarModalEv() {
+  document.getElementById('overlayEv').classList.remove('open');
+  document.getElementById('formEv').reset();
+  editingEvId = null;
+  poblarOpcionesCal();
+}
+document.getElementById('btnNuevoEv').addEventListener('click', () => abrirModalEv(null));
+document.getElementById('btnCancelarEv').addEventListener('click', cerrarModalEv);
+document.getElementById('overlayEv').addEventListener('click', (ev) => { if (ev.target.id === 'overlayEv') cerrarModalEv(); });
+['fAreaEv', 'fTipoEv', 'fGimEv'].forEach(id => document.getElementById(id).addEventListener('change', renderEventos));
+document.getElementById('evPrev').addEventListener('click', () => { evMes--; if (evMes < 0) { evMes = 11; evAnio--; } renderEventos(); });
+document.getElementById('evNext').addEventListener('click', () => { evMes++; if (evMes > 11) { evMes = 0; evAnio++; } renderEventos(); });
+document.getElementById('subTabsEv').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('.sub-tab-btn');
+  if (!btn) return;
+  evVista = btn.dataset.vista;
+  document.querySelectorAll('#subTabsEv .sub-tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.getElementById('evMesView').style.display = evVista === 'mes' ? 'block' : 'none';
+  document.getElementById('evListaView').style.display = evVista === 'lista' ? 'block' : 'none';
+  renderEventos();
+});
+function abrirEventoPorId(id) {
+  const x = eventosCal.find(e => e.id === id);
+  if (x) abrirModalEv(x);
+}
+document.getElementById('evGrid').addEventListener('click', (ev) => {
+  const chip = ev.target.closest('[data-evid]');
+  if (chip) { abrirEventoPorId(chip.dataset.evid); return; }
+  const dia = ev.target.closest('.cal-day[data-fecha]');
+  if (dia) abrirModalEv(null, dia.dataset.fecha);
+});
+document.getElementById('evLista').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-evid]');
+  if (b) abrirEventoPorId(b.dataset.evid);
+});
+document.getElementById('btnEliminarEv').addEventListener('click', async () => {
+  const id = editingEvId;
+  if (!id) return;
+  if (!(await customConfirm('¿Eliminar este evento? Esta acción no se puede deshacer.'))) return;
+  const ok = await modificarEventos(arr => arr.filter(x => x.id !== id));
+  if (ok) { cerrarModalEv(); renderEventos(); }
+});
+document.getElementById('btnGuardarEv').addEventListener('click', async (ev) => {
+  ev.preventDefault();
+  const titulo = document.getElementById('evTituloIn').value.trim();
+  const fecha = document.getElementById('cevFecha').value;
+  const hora = document.getElementById('evHora').value;
+  const area = document.getElementById('evArea').value;
+  const tipo = document.getElementById('evTipo').value;
+  const gimnasio = document.getElementById('evGim').value;
+  const notas = document.getElementById('cevNotas').value.trim();
+  const errEl = document.getElementById('formErrorEv');
+  if (!titulo) { errEl.textContent = 'Escribí un título para el evento.'; errEl.style.display = 'block'; return; }
+  if (!fecha) { errEl.textContent = 'Elegí la fecha del evento.'; errEl.style.display = 'block'; return; }
+  errEl.style.display = 'none';
+  const id = editingEvId;
+  const datos = { titulo, fecha, hora, area, tipo, gimnasio, notas };
+  const ok = await modificarEventos(arr => id
+    ? arr.map(x => x.id === id ? Object.assign({}, x, datos) : x)
+    : arr.concat([Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), creadoEn: Date.now() }, datos)]));
+  if (ok) {
+    const [y, m] = fecha.split('-').map(Number);
+    evAnio = y; evMes = m - 1;
+    cerrarModalEv(); renderEventos();
+  }
+});
+
 // --- Reuniones con coordinadores ---
 document.getElementById('subTabsGerReu').addEventListener('click', (ev) => {
   const btn = ev.target.closest('.sub-tab-btn');
@@ -3750,6 +4060,8 @@ async function guardarConfigSistema(silencioso) {
     coordinadoresGerencia: configCoordinadoresGerencia,
     tiposReunion: configTiposReunion,
     aspectosFaltas: configAspectosFaltas,
+    areasCal: configAreasCal,
+    tiposEv: configTiposEv,
     limpiezaDuran: true
   };
   try { await window.storage.set(K_CONFIG, JSON.stringify(cfg), true); return true; }
@@ -3809,7 +4121,9 @@ const CONFIG_LISTAS = {
   coordinadores: { get: () => configCoordinadores, set: (v) => { configCoordinadores = v; }, chipsId: 'chipsCoordinadores', inputId: 'nuevoCoordinador', repoblar: poblarCoordinadoresObs, rerender: () => renderObservaciones() },
   coordinadoresGerencia: { get: () => configCoordinadoresGerencia, set: (v) => { configCoordinadoresGerencia = v; }, chipsId: 'chipsCoordinadoresGerencia', inputId: 'nuevoCoordinadorGerencia', repoblar: poblarCoordinadoresGerReu, rerender: () => renderGerenciaReuniones() },
   tiposReunion: { get: () => configTiposReunion, set: (v) => { configTiposReunion = v; }, chipsId: 'chipsTiposReunion', inputId: 'nuevoTipoReunion', repoblar: poblarOpcionesTiposReunion, rerender: () => renderInformes() },
-  aspectosFaltas: { get: () => configAspectosFaltas, set: (v) => { configAspectosFaltas = v; }, chipsId: 'chipsAspectosFaltas', inputId: 'nuevoAspectoFalta', repoblar: poblarOpcionesAspectosFaltas, rerender: () => renderFaltas() }
+  aspectosFaltas: { get: () => configAspectosFaltas, set: (v) => { configAspectosFaltas = v; }, chipsId: 'chipsAspectosFaltas', inputId: 'nuevoAspectoFalta', repoblar: poblarOpcionesAspectosFaltas, rerender: () => renderFaltas() },
+  areasCal: { get: () => configAreasCal, set: (v) => { configAreasCal = v; }, chipsId: 'chipsAreasCal', inputId: 'nuevaAreaCal', repoblar: poblarOpcionesCal, rerender: () => renderEventos() },
+  tiposEv: { get: () => configTiposEv, set: (v) => { configTiposEv = v; }, chipsId: 'chipsTiposEv', inputId: 'nuevoTipoEv', repoblar: poblarOpcionesCal, rerender: () => renderEventos() }
 };
 
 function renderChipsConfig(clave) {
@@ -3858,6 +4172,10 @@ document.getElementById('btnAgregarTipoReunion').addEventListener('click', () =>
 document.getElementById('nuevoTipoReunion').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') agregarItemConfig('tiposReunion'); });
 document.getElementById('btnAgregarAspectoFalta').addEventListener('click', () => agregarItemConfig('aspectosFaltas'));
 document.getElementById('nuevoAspectoFalta').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') agregarItemConfig('aspectosFaltas'); });
+document.getElementById('btnAgregarAreaCal').addEventListener('click', () => agregarItemConfig('areasCal'));
+document.getElementById('nuevaAreaCal').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') agregarItemConfig('areasCal'); });
+document.getElementById('btnAgregarTipoEv').addEventListener('click', () => agregarItemConfig('tiposEv'));
+document.getElementById('nuevoTipoEv').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') agregarItemConfig('tiposEv'); });
 
 // --- Clave de acceso general ---
 document.getElementById('btnCambiarClaveAcceso').addEventListener('click', async () => {
