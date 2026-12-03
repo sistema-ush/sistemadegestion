@@ -313,7 +313,7 @@
 
   .emp-nombre { display: block; font-family: 'Montserrat', 'Inter', sans-serif; font-weight: 700; font-size: 19px; letter-spacing: .01em; margin: 0 0 4px; cursor: pointer; }
   #panel-empleados .card .emp-nombre { color: #14161B; }
-  .emp-nombre .dot { width: 11px; height: 11px; margin-right: 10px; vertical-align: 2px; }
+  .emp-nombre .dot { width: 16px; height: 16px; margin-right: 11px; vertical-align: -1px; }
   .emp-flecha { margin-left: 4px; }
   .emp-flecha { font-size: 12px; font-weight: 400; color: #6B6A63; }
   .emp-prueba { font-weight: 500; font-size: 12px; color: #6B6A63; font-family: 'Inter', sans-serif; }
@@ -1509,8 +1509,12 @@
       </div>
       <div class="form-grid" style="margin-top:12px;">
         <div class="form-row">
-          <label for="cevFecha">Fecha</label>
+          <label for="cevFecha">Desde</label>
           <input type="date" id="cevFecha">
+        </div>
+        <div class="form-row">
+          <label for="cevFechaFin">Hasta (opcional, para varios días)</label>
+          <input type="date" id="cevFechaFin">
         </div>
         <div class="form-row">
           <label for="evHora">Hora (opcional)</label>
@@ -3760,8 +3764,8 @@ function renderEventosMes() {
   for (let i = 0; i < primer.getDay(); i++) html += '<div class="cal-day vacio"></div>';
   for (let dia = 1; dia <= ultimo.getDate(); dia++) {
     const f = `${evAnio}-${String(evMes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-    const del = evs.filter(e => e.fecha === f);
-    const chips = del.slice(0, 3).map(e => `<button type="button" class="cal-chip ev-chip ${claseTipoEv(e.tipo)}" data-evid="${e.id}" title="${escapeHtml(e.titulo)}">${e.hora ? escapeHtml(e.hora) + ' ' : ''}${escapeHtml(e.titulo)}</button>`).join('');
+    const del = evs.filter(e => e.fecha <= f && (e.fechaFin || e.fecha) >= f);
+    const chips = del.slice(0, 3).map(e => `<button type="button" class="cal-chip ev-chip ${claseTipoEv(e.tipo)}" data-evid="${e.id}" title="${escapeHtml(e.titulo)}">${e.hora && e.fecha === f ? escapeHtml(e.hora) + ' ' : ''}${escapeHtml(e.titulo)}</button>`).join('');
     const extra = del.length > 3 ? `<span style="font-size:9px; color: var(--muted);">+${del.length - 3} más</span>` : '';
     html += `<div class="cal-day sel${f === hoy ? ' hoy' : ''}" data-fecha="${f}"><div class="dnum">${dia}</div>${chips}${extra}</div>`;
   }
@@ -3770,12 +3774,12 @@ function renderEventosMes() {
 function renderEventosLista() {
   const evs = eventosFiltrados();
   const hoy = hoyLocalISO();
-  const futuros = evs.filter(e => e.fecha >= hoy);
-  const pasados = evs.filter(e => e.fecha < hoy).reverse().slice(0, 10);
+  const futuros = evs.filter(e => (e.fechaFin || e.fecha) >= hoy);
+  const pasados = evs.filter(e => (e.fechaFin || e.fecha) < hoy).reverse().slice(0, 10);
   const fila = (e, pasado) => {
-    const [y, m, d] = e.fecha.split('-').map(Number);
-    let dia = new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
-    dia = dia.charAt(0).toUpperCase() + dia.slice(1);
+    const fmtDia = (f) => { const [y, m, d] = f.split('-').map(Number); const t = new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+    let dia = fmtDia(e.fecha);
+    if (e.fechaFin && e.fechaFin > e.fecha) dia += ' al ' + fmtDia(e.fechaFin);
     return `<div class="ev-item${pasado ? ' pasado' : ''}">
       <div class="ev-fecha-col"><div class="ev-fecha">${escapeHtml(dia)}</div>${e.hora ? `<div class="ev-hora">${escapeHtml(e.hora)} hs</div>` : ''}</div>
       <div>
@@ -3815,6 +3819,7 @@ function abrirModalEv(x, fechaInicial) {
   const asegurar = (id, v) => { const el = document.getElementById(id); if (v && !Array.from(el.options).some(o => o.value === v)) el.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`); el.value = v || el.options[0].value; };
   document.getElementById('evTituloIn').value = x ? x.titulo : '';
   document.getElementById('cevFecha').value = x ? x.fecha : (fechaInicial || hoyLocalISO());
+  document.getElementById('cevFechaFin').value = x ? (x.fechaFin || '') : '';
   document.getElementById('evHora').value = x ? (x.hora || '') : '';
   asegurar('evArea', x ? x.area : areaSel);
   asegurar('evTipo', x ? x.tipo : tipoSel);
@@ -3832,6 +3837,7 @@ function cerrarModalEv() {
   poblarOpcionesCal();
 }
 document.getElementById('btnNuevoEv').addEventListener('click', () => abrirModalEv(null));
+document.getElementById('cevFecha').addEventListener('change', () => { const f = document.getElementById('cevFechaFin'); if (f.value && f.value < document.getElementById('cevFecha').value) f.value = ''; });
 document.getElementById('btnCancelarEv').addEventListener('click', cerrarModalEv);
 document.getElementById('overlayEv').addEventListener('click', (ev) => { if (ev.target.id === 'overlayEv') cerrarModalEv(); });
 ['fAreaEv', 'fTipoEv', 'fGimEv'].forEach(id => document.getElementById(id).addEventListener('change', renderEventos));
@@ -3872,16 +3878,19 @@ document.getElementById('btnGuardarEv').addEventListener('click', async (ev) => 
   const titulo = document.getElementById('evTituloIn').value.trim();
   const fecha = document.getElementById('cevFecha').value;
   const hora = document.getElementById('evHora').value;
+  let fechaFin = document.getElementById('cevFechaFin').value;
   const area = document.getElementById('evArea').value;
   const tipo = document.getElementById('evTipo').value;
   const gimnasio = document.getElementById('evGim').value;
   const notas = document.getElementById('cevNotas').value.trim();
   const errEl = document.getElementById('formErrorEv');
   if (!titulo) { errEl.textContent = 'Escribí un título para el evento.'; errEl.style.display = 'block'; return; }
-  if (!fecha) { errEl.textContent = 'Elegí la fecha del evento.'; errEl.style.display = 'block'; return; }
+  if (!fecha) { errEl.textContent = 'Elegí la fecha de inicio del evento.'; errEl.style.display = 'block'; return; }
+  if (fechaFin && fechaFin < fecha) { errEl.textContent = 'La fecha "Hasta" no puede ser anterior a "Desde".'; errEl.style.display = 'block'; return; }
+  if (fechaFin === fecha) fechaFin = '';
   errEl.style.display = 'none';
   const id = editingEvId;
-  const datos = { titulo, fecha, hora, area, tipo, gimnasio, notas };
+  const datos = { titulo, fecha, fechaFin, hora, area, tipo, gimnasio, notas };
   const ok = await modificarEventos(arr => id
     ? arr.map(x => x.id === id ? Object.assign({}, x, datos) : x)
     : arr.concat([Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), creadoEn: Date.now() }, datos)]));
