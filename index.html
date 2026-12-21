@@ -1017,6 +1017,23 @@
                 <button class="btn secondary small" id="btnAgregarTipoEv">Agregar</button>
               </div>
             </div>
+            <div class="config-block">
+              <h4>Ubicación de los gimnasios (control de ingreso)</h4>
+              <p style="font-size:13px; color: var(--muted); margin:0 0 10px;">Al marcar el ingreso, el teléfono verifica que esté cerca del gimnasio. Lo más preciso es tocar <strong>Usar mi ubicación actual</strong> estando dentro del gimnasio. Mientras un gimnasio no tenga ubicación, se puede marcar desde cualquier lugar.</p>
+              <div id="ubicSedes"></div>
+            </div>
+            <div class="config-block">
+              <h4>Respaldo completo</h4>
+              <p style="font-size:13px; color: var(--muted); margin:0 0 10px;">Descarga en un solo archivo TODO lo cargado en el sistema: empleados, reuniones, evaluaciones, novedades, vacaciones, licencias, estrellas, observaciones, ingresos, Gerencia, calendario y configuración. Guardalo en un lugar privado: incluye las claves.</p>
+              <button class="btn" id="btnRespaldoCompleto" type="button">Descargar respaldo completo</button>
+              <div id="respaldoMsg" style="font-size:12.5px; color:var(--muted); margin-top:8px;"></div>
+            </div>
+            <div class="config-block">
+              <h4>Capacidad del sistema</h4>
+              <p style="font-size:13px; color: var(--muted); margin:0 0 10px;">Cada tipo de dato se guarda en un registro que admite hasta 1 MB. Acá ves cuánto usa cada uno y cuánto margen queda.</p>
+              <button class="btn secondary small" id="btnRevisarCapacidad">Revisar capacidad</button>
+              <div id="capacidadResultado" style="margin-top:12px;"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -1683,6 +1700,29 @@
         return null;
       }
     },
+    // Lee y escribe una lista JSON dentro de una transacción: si otra persona guarda al mismo tiempo, Firestore reintenta solo.
+    async transaccionLista(key, fn) {
+      const ref = db.collection('storage').doc(key);
+      let resultado = null;
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const actual = snap.exists ? JSON.parse(snap.data().value) : [];
+        resultado = fn(actual);
+        tx.set(ref, { value: JSON.stringify(resultado), updatedAt: Date.now() });
+      });
+      return resultado;
+    },
+    // Todos los registros de la base, tal cual están guardados (para el respaldo completo).
+    async todo() {
+      const snap = await db.collection('storage').get();
+      return snap.docs.map(d => ({ id: d.id, value: String((d.data() || {}).value || '') }));
+    },
+    // Tamaño en bytes de cada registro de la base (para revisar la capacidad).
+    async tamanios() {
+      const snap = await db.collection('storage').get();
+      const enc = new TextEncoder();
+      return snap.docs.map(d => ({ id: d.id, bytes: enc.encode(String((d.data() || {}).value || '')).length }));
+    },
     async list(prefix) {
       try {
         const snap = await db.collection('storage').get();
@@ -1747,6 +1787,11 @@ let evMes = new Date().getMonth(), evAnio = new Date().getFullYear();
 let evVista = 'mes';
 let editingEvId = null;
 let configAreasCal = ['General', 'Técnica', 'Recepción', 'Coordinación'];
+let configSedesUbic = {
+  'Active': { direccion: 'Magallanes 2491', lat: null, lng: null, radio: 150 },
+  'IM Studio': { direccion: 'San Martín 1462', lat: null, lng: null, radio: 150 },
+  'Impacto': { direccion: 'Walanika 383', lat: null, lng: null, radio: 150 }
+};
 let configTiposEv = ['Reunión de área', 'Evento', 'Reclutamiento', 'Capacitación', 'Otro'];
 let editingGerAgId = null;
 let editingGerObsId = null;
@@ -1984,8 +2029,10 @@ async function cargarTodo() {
     observaciones = rObs ? JSON.parse(rObs.value) : [];
   } catch (e) { observaciones = []; }
   try {
-    const rFich = await window.storage.get(K_FICH, true);
-    fichadas = rFich ? JSON.parse(rFich.value) : [];
+    await cargarFichadas();
+    if (fichadasLegacyCount > 0) {
+      try { await migrarFichadasLegacy(); await cargarFichadas(); } catch (e) { console.error('migración de ingresos:', e); }
+    }
   } catch (e) { fichadas = []; }
   try {
     const rGerObs = await window.storage.get(K_GER_OBS, true);
@@ -2015,6 +2062,7 @@ async function cargarTodo() {
       if (Array.isArray(cfg.aspectosFaltas) && cfg.aspectosFaltas.length) configAspectosFaltas = cfg.aspectosFaltas;
       if (Array.isArray(cfg.areasCal) && cfg.areasCal.length) configAreasCal = cfg.areasCal;
       if (Array.isArray(cfg.tiposEv) && cfg.tiposEv.length) configTiposEv = cfg.tiposEv;
+      if (cfg.sedesUbic && typeof cfg.sedesUbic === 'object') Object.keys(configSedesUbic).forEach(g => { if (cfg.sedesUbic[g]) configSedesUbic[g] = Object.assign({}, configSedesUbic[g], cfg.sedesUbic[g]); });
       // Limpieza única: Durán ya está en Gerencia, no va en Observaciones. La marca evita repetirlo si se vuelve a agregar a propósito.
       if (!cfg.limpiezaDuran) {
         configCoordinadores = configCoordinadores.filter(n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() !== 'duran');
@@ -2030,6 +2078,7 @@ async function cargarTodo() {
     eventosCal = rEv ? JSON.parse(rEv.value) : [];
   } catch (e) { eventosCal = []; }
   poblarOpcionesCal();
+  renderUbicSedes();
   renderEventos();
   poblarCoordinadoresGerReu();
   idsConocidosBp = new Set(buenasPracticas.map(b => b.id));
@@ -2759,14 +2808,49 @@ function editarEmpleado(id) {
   const e = empleados.find(x => x.id === id);
   if (e) abrirModalEmp(e);
 }
+// Los ingresos se guardan en un registro por mes (fichadas-AAAA-MM) para que ninguno se llene.
+const FICH_DESDE = '2026-01';
+let fichadasLegacyCount = 0;
+function clavesMesesFich() {
+  const hoy = new Date(); const fin = hoy.getFullYear() * 12 + hoy.getMonth();
+  const [a, m] = FICH_DESDE.split('-').map(Number);
+  const out = [];
+  for (let n = a * 12 + (m - 1); n <= fin; n++) out.push('fichadas-' + Math.floor(n / 12) + '-' + String((n % 12) + 1).padStart(2, '0'));
+  return out;
+}
+async function cargarFichadas() {
+  const claves = [K_FICH].concat(clavesMesesFich());
+  const res = await Promise.allSettled(claves.map(k => window.storage.getStrict(k)));
+  const vistos = new Set(); const todas = [];
+  res.forEach((r, i) => {
+    if (r.status !== 'fulfilled' || !r.value) return;
+    let arr = []; try { arr = JSON.parse(r.value.value); } catch (e) { return; }
+    if (i === 0) fichadasLegacyCount = arr.length;
+    arr.forEach(f => { if (!vistos.has(f.id)) { vistos.add(f.id); todas.push(f); } });
+  });
+  fichadas = todas;
+}
+// Pasa los ingresos del registro único anterior a los registros por mes. Primero copia, después limpia el viejo.
+async function migrarFichadasLegacy() {
+  const r = await window.storage.getStrict(K_FICH);
+  const arr = r ? JSON.parse(r.value) : [];
+  const porMes = {};
+  arr.forEach(f => { const m = (f.fecha || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m) && m >= FICH_DESDE) (porMes[m] = porMes[m] || []).push(f); });
+  const movidos = new Set();
+  for (const m of Object.keys(porMes)) {
+    const lista = porMes[m];
+    await window.storage.transaccionLista('fichadas-' + m, cur => { const ids = new Set(cur.map(x => x.id)); return cur.concat(lista.filter(x => !ids.has(x.id))); });
+    lista.forEach(f => movidos.add(f.id));
+  }
+  if (movidos.size) await window.storage.transaccionLista(K_FICH, cur => cur.filter(x => !movidos.has(x.id)));
+}
 // Los ingresos los carga la página del equipo: se relee lo vigente antes de quitar los de esta persona, para no pisar los de otros.
 async function quitarFichadasDe(id) {
   try {
-    const r = await window.storage.getStrict(K_FICH);
-    const vigentes = r ? JSON.parse(r.value) : [];
-    const nuevas = vigentes.filter(f => f.empleadoId !== id);
-    if (nuevas.length !== vigentes.length) await window.storage.set(K_FICH, JSON.stringify(nuevas), true);
-    fichadas = nuevas;
+    const claves = new Set([K_FICH]);
+    fichadas.filter(f => f.empleadoId === id).forEach(f => { const m = (f.fecha || '').slice(0, 7); if (m) claves.add('fichadas-' + m); });
+    for (const k of claves) await window.storage.transaccionLista(k, cur => cur.filter(f => f.empleadoId !== id));
+    fichadas = fichadas.filter(f => f.empleadoId !== id);
     return true;
   } catch (e) { return false; }
 }
@@ -3725,6 +3809,107 @@ document.getElementById('btnGuardarGerAg').addEventListener('click', async (ev) 
   if (ok) { cerrarModalGerAg(); renderGerenciaAgenda(); }
 });
 
+// --- Ubicación de los gimnasios ---
+function renderUbicSedes() {
+  const cont = document.getElementById('ubicSedes');
+  if (!cont) return;
+  cont.innerHTML = Object.keys(configSedesUbic).map(g => {
+    const u = configSedesUbic[g]; const ok = u.lat != null && u.lng != null;
+    const q = encodeURIComponent(u.direccion + ', Ushuaia, Argentina');
+    return `<div style="border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px;" data-sede="${escapeHtml(g)}">
+      <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:baseline;"><strong>${escapeHtml(g)}</strong><span style="font-size:12px; color:${ok ? 'var(--green)' : 'var(--amber)'};">${ok ? 'Ubicación configurada' : 'Sin configurar (se puede marcar desde cualquier lugar)'}</span></div>
+      <div style="font-size:13px; color:var(--muted); margin:2px 0 8px;">${escapeHtml(u.direccion)} · <a href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener" style="color:var(--teal);">ver en el mapa</a></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input type="text" class="ubic-coords" placeholder="Latitud, longitud" value="${ok ? u.lat.toFixed(6) + ', ' + u.lng.toFixed(6) : ''}" style="flex:1; min-width:200px;">
+        <input type="number" class="ubic-radio" min="50" max="1000" step="10" value="${u.radio || 150}" style="width:90px;" title="Radio permitido en metros">
+        <span style="font-size:12px; color:var(--muted);">metros</span>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+        <button class="btn secondary small ubic-aqui" type="button">Usar mi ubicación actual</button>
+        <button class="btn small ubic-guardar" type="button">Guardar</button>
+        ${ok ? '<button class="btn secondary small ubic-quitar" type="button">Quitar ubicación</button>' : ''}
+      </div>
+      <div class="ubic-msg" style="font-size:12px; color:var(--muted); margin-top:6px;"></div>
+    </div>`;
+  }).join('');
+}
+document.getElementById('ubicSedes').addEventListener('click', async (ev) => {
+  const box = ev.target.closest('[data-sede]'); if (!box) return;
+  const g = box.dataset.sede, msg = box.querySelector('.ubic-msg'), inp = box.querySelector('.ubic-coords');
+  if (ev.target.closest('.ubic-aqui')) {
+    if (!navigator.geolocation) { msg.textContent = 'Este navegador no permite obtener la ubicación.'; return; }
+    msg.textContent = 'Buscando tu ubicación...';
+    navigator.geolocation.getCurrentPosition(pos => {
+      inp.value = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
+      msg.textContent = 'Listo (precisión de unos ' + Math.round(pos.coords.accuracy) + ' m). Tocá Guardar para confirmar.';
+    }, () => { msg.textContent = 'No se pudo obtener la ubicación. Revisá que el navegador tenga permiso de ubicación.'; }, { enableHighAccuracy: true, timeout: 20000 });
+  } else if (ev.target.closest('.ubic-guardar')) {
+    const m = inp.value.replace(/[()]/g, '').split(/[,;\s]+/).filter(Boolean).map(x => parseFloat(x.replace(',', '.')));
+    if (m.length !== 2 || m.some(isNaN) || Math.abs(m[0]) > 90 || Math.abs(m[1]) > 180) { msg.textContent = 'Escribí la latitud y la longitud separadas por coma, por ejemplo: -54.8061, -68.3073'; return; }
+    const radio = Math.max(50, Math.min(1000, parseInt(box.querySelector('.ubic-radio').value, 10) || 150));
+    configSedesUbic[g] = Object.assign({}, configSedesUbic[g], { lat: m[0], lng: m[1], radio });
+    if (await guardarConfigSistema()) renderUbicSedes();
+  } else if (ev.target.closest('.ubic-quitar')) {
+    if (!(await customConfirm('¿Quitar la ubicación de ' + g + '? Se va a poder marcar desde cualquier lugar.'))) return;
+    configSedesUbic[g] = Object.assign({}, configSedesUbic[g], { lat: null, lng: null });
+    if (await guardarConfigSistema()) renderUbicSedes();
+  }
+});
+renderUbicSedes();
+
+// --- Respaldo completo ---
+document.getElementById('btnRespaldoCompleto').addEventListener('click', async () => {
+  const msg = document.getElementById('respaldoMsg'), btn = document.getElementById('btnRespaldoCompleto');
+  btn.disabled = true; msg.style.color = 'var(--muted)'; msg.textContent = 'Preparando el respaldo...';
+  try {
+    const docs = await window.storage.todo();
+    if (!docs.length) throw new Error('vacio');
+    const hoy = hoyLocalISO();
+    const paquete = { sistema: 'Capital Humano', tipo: 'respaldo-completo', version: 1, fecha: hoy, generadoEn: new Date().toISOString(), registros: {} };
+    docs.sort((a, b) => a.id.localeCompare(b.id)).forEach(d => { paquete.registros[d.id] = d.value; });
+    const texto = JSON.stringify(paquete);
+    const blob = new Blob([texto], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'respaldo-capital-humano-' + hoy + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    msg.style.color = 'var(--green)';
+    msg.textContent = 'Listo: se descargó el respaldo con ' + docs.length + ' registros (' + fmtKB(blob.size) + ') del ' + fmtFecha(hoy) + '.';
+  } catch (e) {
+    msg.style.color = 'var(--coral)';
+    msg.textContent = 'No se pudo armar el respaldo. Revisá tu conexión y probá de nuevo.';
+  }
+  btn.disabled = false;
+});
+
+// --- Capacidad del sistema ---
+const NOMBRES_CLAVES = { 'empleados-data': 'Empleados', 'informes-data': 'Reuniones y evaluaciones', 'faltas-data': 'Novedades', 'vacaciones-data': 'Vacaciones', 'licencias-data': 'Licencias y certificados', 'buenas-practicas-data': 'Sistema de estrellas', 'fichadas-data': 'Ingresos (formato anterior)', 'observaciones-data': 'Observaciones', 'gerencia-observaciones-data': 'Gerencia: observaciones', 'gerencia-reuniones-data': 'Gerencia: reuniones', 'gerencia-agenda-data': 'Gerencia: agenda', 'gerencia-clave-data': 'Gerencia: clave', 'config-sistema-data': 'Configuración', 'reconocimiento-data': 'Reconocimiento', 'calendario-eventos-data': 'Calendario' };
+const LIMITE_DOC = 1048576;
+function fmtKB(b) { return (b / 1024).toLocaleString('es-AR', { maximumFractionDigits: b < 10240 ? 1 : 0 }) + ' KB'; }
+document.getElementById('btnRevisarCapacidad').addEventListener('click', async () => {
+  const cont = document.getElementById('capacidadResultado');
+  cont.innerHTML = '<span style="color:var(--muted); font-size:13px;">Calculando...</span>';
+  let docs;
+  try { docs = await window.storage.tamanios(); } catch (e) { cont.innerHTML = '<span style="color:var(--coral); font-size:13px;">No se pudo leer la base. Probá de nuevo.</span>'; return; }
+  const filas = []; let ing = { bytes: 0, max: 0, maxId: '', n: 0 }; let total = 0;
+  docs.forEach(d => {
+    total += d.bytes;
+    if (/^fichadas-\d{4}-\d{2}$/.test(d.id)) { ing.bytes += d.bytes; ing.n++; if (d.bytes >= ing.max) { ing.max = d.bytes; ing.maxId = d.id.slice(9); } return; }
+    if (NOMBRES_CLAVES[d.id]) filas.push({ nombre: NOMBRES_CLAVES[d.id], bytes: d.bytes, nota: '' });
+  });
+  if (ing.n) filas.push({ nombre: 'Ingresos (un registro por mes)', bytes: ing.max, nota: ing.n + ' ' + (ing.n === 1 ? 'mes' : 'meses') + ', total ' + fmtKB(ing.bytes) + '. Mes más grande: ' + ing.maxId });
+  filas.sort((a, b) => b.bytes - a.bytes);
+  let alerta = false;
+  const html = filas.map(f => {
+    const pct = Math.min(100, Math.round(f.bytes / LIMITE_DOC * 100));
+    const color = pct >= 80 ? 'var(--coral)' : pct >= 50 ? 'var(--amber)' : 'var(--green)';
+    if (pct >= 50) alerta = true;
+    return `<div style="margin-bottom:10px;"><div style="display:flex; justify-content:space-between; gap:10px; font-size:13px;"><span>${escapeHtml(f.nombre)}</span><span style="color:var(--muted);">${fmtKB(f.bytes)} de 1.024 KB (${pct}%)</span></div><div style="height:6px; border-radius:4px; background:rgba(255,255,255,.08); margin-top:4px;"><div style="height:6px; border-radius:4px; width:${Math.max(pct, 1)}%; background:${color};"></div></div>${f.nota ? `<div style="font-size:11.5px; color:var(--muted); margin-top:3px;">${escapeHtml(f.nota)}</div>` : ''}</div>`;
+  }).join('');
+  cont.innerHTML = html + `<p style="font-size:12.5px; color:var(--muted); margin:8px 0 0;">Total guardado en la base: ${fmtKB(total)}.${alerta ? ' Alguno pasó la mitad de su límite: avisale a quien mantiene el sistema para dividirlo antes de que se llene.' : ' Todo con mucho margen.'}</p>`;
+});
+
 // --- Calendario (reuniones de área, eventos, reclutamientos) ---
 function poblarOpcionesCal() {
   const selA = document.getElementById('fAreaEv'), selT = document.getElementById('fTipoEv');
@@ -4071,6 +4256,7 @@ async function guardarConfigSistema(silencioso) {
     aspectosFaltas: configAspectosFaltas,
     areasCal: configAreasCal,
     tiposEv: configTiposEv,
+    sedesUbic: configSedesUbic,
     limpiezaDuran: true
   };
   try { await window.storage.set(K_CONFIG, JSON.stringify(cfg), true); return true; }
