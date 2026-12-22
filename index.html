@@ -641,6 +641,8 @@
       </div>
       <div class="rubrica-body open" id="bpRankings-body">
         <p style="font-size:12px; color: var(--muted); margin: 0 0 10px;" id="bpRankingPeriodo"></p>
+        <p class="field-label">Estrellas por valor</p>
+        <div id="rankingBpValores" style="margin-bottom:16px;"></div>
         <p class="field-label">Quién recibió más estrellas</p>
         <div id="rankingBpRecibidas"></div>
         <p class="field-label" style="margin-top:16px;">Quién dio más estrellas</p>
@@ -1018,6 +1020,15 @@
               </div>
             </div>
             <div class="config-block">
+              <h4>Clases que dictan los instructores</h4>
+              <p style="font-size:13px; color: var(--muted); margin:0 0 10px;">Se tildan en la ficha de cada empleado y aparecen en su perfil de la app del equipo.</p>
+              <div class="config-chips" id="chipsClases"></div>
+              <div class="config-add-row">
+                <input type="text" id="nuevaClase" placeholder="Agregar clase...">
+                <button class="btn secondary small" id="btnAgregarClase">Agregar</button>
+              </div>
+            </div>
+            <div class="config-block">
               <h4>Ubicación de los gimnasios (control de ingreso)</h4>
               <p style="font-size:13px; color: var(--muted); margin:0 0 10px;">Al marcar el ingreso, el teléfono verifica que esté cerca del gimnasio. Lo más preciso es tocar <strong>Usar mi ubicación actual</strong> estando dentro del gimnasio. Mientras un gimnasio no tenga ubicación, se puede marcar desde cualquier lugar.</p>
               <div id="ubicSedes"></div>
@@ -1283,6 +1294,10 @@
         </div>
       </div>
       <div class="form-row">
+        <label>Clases que dicta (si es instructor/a)</label>
+        <div id="mClases" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"></div>
+      </div>
+      <div class="form-row">
         <label for="mResponsable">Responsable de seguimiento</label>
         <input type="text" id="mResponsable" placeholder="¿Qué coordinador/a le hace seguimiento?">
       </div>
@@ -1441,6 +1456,10 @@
       <div class="form-row">
         <label for="bpFecha">Fecha</label>
         <input type="date" id="bpFecha" required>
+      </div>
+      <div class="form-row" style="margin-top:12px;">
+        <label for="bpValor">Valor reconocido</label>
+        <select id="bpValor"><option value="">Sin valor asignado</option></select>
       </div>
       <div class="form-row" style="margin-top:12px;">
         <label for="bpNota">¿Qué buena práctica hizo?</label>
@@ -1642,6 +1661,7 @@
     <div class="ficha-body">
       <div class="ficha-datos" id="fichaDatos"></div>
       <div class="ficha-tiles" id="fichaTiles"></div>
+      <div id="fichaValores" style="font-size:12.5px; color: var(--muted); margin: 10px 2px 0;"></div>
       <div class="sub-tabs" id="fichaChips"></div>
       <p class="ficha-nota" id="fichaNota"></p>
       <div id="fichaLista"></div>
@@ -1793,6 +1813,7 @@ let configSedesUbic = {
   'Impacto': { direccion: 'Walanika 383', lat: null, lng: null, radio: 150 }
 };
 let configTiposEv = ['Reunión de área', 'Evento', 'Reclutamiento', 'Capacitación', 'Otro'];
+let configClases = ['Body Pump', 'RPM', 'Core'];
 let editingGerAgId = null;
 let editingGerObsId = null;
 let editingGerReuId = null;
@@ -2062,6 +2083,7 @@ async function cargarTodo() {
       if (Array.isArray(cfg.aspectosFaltas) && cfg.aspectosFaltas.length) configAspectosFaltas = cfg.aspectosFaltas;
       if (Array.isArray(cfg.areasCal) && cfg.areasCal.length) configAreasCal = cfg.areasCal;
       if (Array.isArray(cfg.tiposEv) && cfg.tiposEv.length) configTiposEv = cfg.tiposEv;
+      if (Array.isArray(cfg.clases)) configClases = cfg.clases;
       if (cfg.sedesUbic && typeof cfg.sedesUbic === 'object') Object.keys(configSedesUbic).forEach(g => { if (cfg.sedesUbic[g]) configSedesUbic[g] = Object.assign({}, configSedesUbic[g], cfg.sedesUbic[g]); });
       // Limpieza única: Durán ya está en Gerencia, no va en Observaciones. La marca evita repetirlo si se vuelve a agregar a propósito.
       if (!cfg.limpiezaDuran) {
@@ -2595,10 +2617,10 @@ function eventosFicha(e) {
   vacaciones.filter(v => v.empleadoId === e.id).forEach(v => ev.push({ tipo: 'vacaciones', fecha: v.fechaInicio, fin: v.fechaFin, estado: v.estado, solicitud: v.fechaSolicitud }));
   licencias.filter(l => l.empleadoId === e.id).forEach(l => ev.push({ tipo: 'licencia', fecha: l.fechaInicio, fin: l.fechaFin, clase: l.tipo, presentacion: l.fechaPresentacion, texto: l.nota }));
   buenasPracticas.forEach(b => {
-    if (b.receptorId === e.id) ev.push({ tipo: 'estrella', sub: 'recibida', fecha: b.fecha, otro: nombreDador(b), texto: b.nota });
+    if (b.receptorId === e.id) ev.push({ tipo: 'estrella', sub: 'recibida', fecha: b.fecha, otro: nombreDador(b), texto: b.nota, valor: b.valor });
     else if (b.dadaPorId === e.id) {
       const r = empleados.find(x => x.id === b.receptorId);
-      ev.push({ tipo: 'estrella', sub: 'dada', fecha: b.fecha, otro: r ? r.nombre : 'Empleado eliminado', texto: b.nota });
+      ev.push({ tipo: 'estrella', sub: 'dada', fecha: b.fecha, otro: r ? r.nombre : 'Empleado eliminado', texto: b.nota, valor: b.valor });
     }
   });
   fichadas.filter(f => f.empleadoId === e.id).forEach(f => ev.push({ tipo: 'ingreso', fecha: f.fecha, hora: f.hora, orden: f.timestampMs || 0 }));
@@ -2635,7 +2657,7 @@ function htmlEventoFicha(x) {
     if (x.presentacion) extra.push('Presentado el ' + fmtFecha(x.presentacion));
   } else if (x.tipo === 'estrella') {
     tag = `<span class="tl-tag tl-estrella">Estrella ${x.sub}</span>`;
-    principal = (x.sub === 'recibida' ? 'De ' : 'A ') + escapeHtml(x.otro);
+    principal = (x.sub === 'recibida' ? 'De ' : 'A ') + escapeHtml(x.otro) + ' · ' + escapeHtml(nombreValorEst(x.valor, true));
     texto = x.texto;
   } else if (x.tipo === 'ingreso') {
     tag = '<span class="tl-tag tl-ingreso">Ingreso</span>';
@@ -2731,6 +2753,14 @@ function abrirFicha(id, filtro) {
     tile('estrellas', 'Estrellas', recib + ' / ' + dadas, 'recibidas / dadas') +
     tile('ingresos', 'Ingresos', n('ingreso'), ultIng ? 'Último: ' + fmtFecha(ultIng.fecha) + ' ' + escapeHtml(ultIng.hora || '') : 'Sin ingresos');
 
+  {
+    const { anio: aC, trimestre: tC } = cuatrimestreActualCodigo();
+    const [iC, fC] = rangoTrimestre(aC, tC);
+    const recC = ev.filter(x => x.tipo === 'estrella' && x.sub === 'recibida' && x.fecha >= iC && x.fecha <= fC).map(x => ({ valor: x.valor }));
+    document.getElementById('fichaValores').innerHTML = recC.length
+      ? 'Estrellas recibidas este cuatrimestre por valor: ' + chipsValoresEst(contarPorValorEst(recC))
+      : 'Sin estrellas recibidas este cuatrimestre.';
+  }
   renderFichaLista();
   document.getElementById('overlayFicha').classList.add('open');
   const modal = document.querySelector('#overlayFicha .modal');
@@ -2779,6 +2809,12 @@ function toggleBloque(id) {
   if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
 }
 
+function poblarClasesEmp(sel) {
+  const cont = document.getElementById('mClases'); if (!cont) return;
+  if (!sel) sel = Array.from(cont.querySelectorAll('input:checked')).map(i => i.value);
+  const lista = configClases.concat(sel.filter(c => !configClases.includes(c)));
+  cont.innerHTML = lista.length ? lista.map(c => `<label style="display:inline-flex;align-items:center;gap:6px;background:var(--panel-2,#262a33);border:1px solid var(--line,#333);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer"><input type="checkbox" value="${escapeHtml(c)}"${sel.includes(c) ? ' checked' : ''}> ${escapeHtml(c)}</label>`).join('') : '<span style="font-size:13px;color:var(--muted)">Todavía no hay clases cargadas. Se agregan en Configuración.</span>';
+}
 function abrirModalEmp(e) {
   editingEmpId = e ? e.id : null;
   document.getElementById('modalTitleEmp').textContent = e ? 'Editar empleado' : 'Nuevo empleado';
@@ -2789,6 +2825,7 @@ function abrirModalEmp(e) {
   document.getElementById('mCuil').value = e ? (e.cuil || '') : '';
   document.getElementById('mDireccion').value = e ? (e.direccion || '') : '';
   document.getElementById('mFechaIngreso').value = e ? (e.fechaIngreso || '') : '';
+  poblarClasesEmp(e && Array.isArray(e.clases) ? e.clases : []);
   document.getElementById('mFechaNacimiento').value = e ? (e.fechaNacimiento || '') : '';
   document.getElementById('mTelefono').value = e ? e.telefono : '';
   document.getElementById('mContacto').value = e ? e.contacto : '';
@@ -2918,6 +2955,7 @@ document.getElementById('btnGuardarEmp').addEventListener('click', async (ev) =>
     nombre, gimnasio,
     area: document.getElementById('mArea').value.trim(),
     dni,
+    clases: Array.from(document.querySelectorAll('#mClases input:checked')).map(i => i.value),
     fechaIngreso: document.getElementById('mFechaIngreso').value,
     fechaNacimiento: document.getElementById('mFechaNacimiento').value,
     cuil: document.getElementById('mCuil').value.trim(),
@@ -3291,6 +3329,9 @@ function abrirModalBp(bp) {
   document.getElementById('bpReceptor').value = (empleados.find(e => e.id === bp.receptorId) || {}).nombre || '';
   document.getElementById('bpFecha').value = bp.fecha;
   document.getElementById('bpNota').value = bp.nota;
+  const selV = document.getElementById('bpValor');
+  if (!selV.dataset.listo) { selV.innerHTML = '<option value="">Sin valor asignado</option>' + VALORES_EST.map(v => `<option value="${v.id}">${escapeHtml(v.nombre)}</option>`).join(''); selV.dataset.listo = '1'; }
+  selV.value = bp.valor || '';
   document.getElementById('formErrorBp').style.display = 'none';
   document.getElementById('overlayBp').classList.add('open');
 }
@@ -3346,7 +3387,7 @@ document.getElementById('btnGuardarBp').addEventListener('click', async (ev) => 
   errEl.style.display = 'none';
 
   const existente = buenasPracticas.find(b => b.id === editingBpId);
-  const data = { ...existente, fecha, dadaPorId, receptorId, nota };
+  const data = { ...existente, fecha, dadaPorId, receptorId, nota, valor: document.getElementById('bpValor').value };
   buenasPracticas = buenasPracticas.map(b => b.id === editingBpId ? data : b);
 
   const ok = await guardarBuenasPracticas();
@@ -3393,7 +3434,7 @@ function renderBuenasPracticas() {
         <div class="card-head">
           <div>
             <p class="name">⭐ ${escapeHtml(nombreDador(bp))} le dio una estrella a ${escapeHtml(nombreReceptor)}</p>
-            <p class="role">${fmtFecha(bp.fecha)}</p>
+            <p class="role">${fmtFecha(bp.fecha)} · ${escapeHtml(nombreValorEst(bp.valor))}</p>
           </div>
           <div class="card-actions">
             <button class="btn secondary small" onclick="editarBp('${bp.id}')">Editar</button>
@@ -3459,6 +3500,14 @@ function renderRankingsBp() {
   document.getElementById('bpRankingPeriodo').textContent = `${trimLabels[trimestre]} ${anio}`;
   renderRankingBpEnContenedor('rankingBpRecibidas', 'receptorId');
   renderRankingBpEnContenedor('rankingBpDadas', 'dadaPorId');
+  const [iV, fV] = rangoTrimestre(anio, trimestre);
+  const delPeriodo = buenasPracticasVisibles().filter(b => b.fecha && b.fecha >= iV && b.fecha <= fV);
+  const cv = contarPorValorEst(delPeriodo);
+  const maxV = Math.max(1, ...Object.values(cv));
+  const filasV = VALORES_EST.map(v => ({ nombre: v.nombre, n: cv[v.id] })).concat(cv[''] ? [{ nombre: 'Sin valor asignado', n: cv[''] }] : []);
+  document.getElementById('rankingBpValores').innerHTML = delPeriodo.length
+    ? filasV.map(f => `<div style="margin-bottom:8px;"><div style="display:flex; justify-content:space-between; font-size:13px;"><span>${escapeHtml(f.nombre)}</span><strong>${f.n}</strong></div><div style="height:7px; border-radius:5px; background: var(--line);"><div style="height:100%; width:${Math.round(f.n / maxV * 100)}%; border-radius:5px; background: var(--teal);"></div></div></div>`).join('')
+    : '<p style="color: var(--muted); font-size:13px;">Todavía no hay estrellas este cuatrimestre.</p>';
 }
 
 /* ---------- OBSERVACIONES ---------- */
@@ -4256,6 +4305,7 @@ async function guardarConfigSistema(silencioso) {
     aspectosFaltas: configAspectosFaltas,
     areasCal: configAreasCal,
     tiposEv: configTiposEv,
+    clases: configClases,
     sedesUbic: configSedesUbic,
     limpiezaDuran: true
   };
@@ -4318,7 +4368,8 @@ const CONFIG_LISTAS = {
   tiposReunion: { get: () => configTiposReunion, set: (v) => { configTiposReunion = v; }, chipsId: 'chipsTiposReunion', inputId: 'nuevoTipoReunion', repoblar: poblarOpcionesTiposReunion, rerender: () => renderInformes() },
   aspectosFaltas: { get: () => configAspectosFaltas, set: (v) => { configAspectosFaltas = v; }, chipsId: 'chipsAspectosFaltas', inputId: 'nuevoAspectoFalta', repoblar: poblarOpcionesAspectosFaltas, rerender: () => renderFaltas() },
   areasCal: { get: () => configAreasCal, set: (v) => { configAreasCal = v; }, chipsId: 'chipsAreasCal', inputId: 'nuevaAreaCal', repoblar: poblarOpcionesCal, rerender: () => renderEventos() },
-  tiposEv: { get: () => configTiposEv, set: (v) => { configTiposEv = v; }, chipsId: 'chipsTiposEv', inputId: 'nuevoTipoEv', repoblar: poblarOpcionesCal, rerender: () => renderEventos() }
+  tiposEv: { get: () => configTiposEv, set: (v) => { configTiposEv = v; }, chipsId: 'chipsTiposEv', inputId: 'nuevoTipoEv', repoblar: poblarOpcionesCal, rerender: () => renderEventos() },
+  clases: { get: () => configClases, set: (v) => { configClases = v; }, chipsId: 'chipsClases', inputId: 'nuevaClase', repoblar: () => poblarClasesEmp(), rerender: () => {} }
 };
 
 function renderChipsConfig(clave) {
@@ -4371,6 +4422,8 @@ document.getElementById('btnAgregarAreaCal').addEventListener('click', () => agr
 document.getElementById('nuevaAreaCal').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') agregarItemConfig('areasCal'); });
 document.getElementById('btnAgregarTipoEv').addEventListener('click', () => agregarItemConfig('tiposEv'));
 document.getElementById('nuevoTipoEv').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') agregarItemConfig('tiposEv'); });
+document.getElementById('btnAgregarClase').addEventListener('click', () => agregarItemConfig('clases'));
+document.getElementById('nuevaClase').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') agregarItemConfig('clases'); });
 
 // --- Clave de acceso general ---
 document.getElementById('btnCambiarClaveAcceso').addEventListener('click', async () => {
@@ -4489,6 +4542,26 @@ function estrellasRecibidasEnPeriodo(empleadoId, fechaInicio, fechaFin) {
 }
 
 const GIMNASIOS = ['Active', 'IM Studio', 'Impacto'];
+// Los 5 valores de la Guía de Compromiso: cada estrella se da por uno de ellos.
+const VALORES_EST = [
+  { id: 'equipo', nombre: 'Trabajo en equipo', corto: 'Equipo' },
+  { id: 'participacion', nombre: 'Participación', corto: 'Participación' },
+  { id: 'comunicacion', nombre: 'Comunicación', corto: 'Comunicación' },
+  { id: 'compromiso', nombre: 'Compromiso', corto: 'Compromiso' },
+  { id: 'acompanar', nombre: 'Acompañar a quien nos elige', corto: 'Acompañar' }
+];
+function nombreValorEst(id, corto) { const v = VALORES_EST.find(x => x.id === id); return v ? (corto ? v.corto : v.nombre) : 'Sin valor asignado'; }
+// Cuenta estrellas por valor (las viejas sin valor van aparte).
+function contarPorValorEst(lista) {
+  const c = {}; VALORES_EST.forEach(v => c[v.id] = 0); c[''] = 0;
+  lista.forEach(b => { const k = (b.valor && c[b.valor] !== undefined) ? b.valor : ''; c[k]++; });
+  return c;
+}
+function chipsValoresEst(c) {
+  const partes = VALORES_EST.filter(v => c[v.id] > 0).map(v => escapeHtml(v.corto) + ' <strong style="color: var(--ink);">' + c[v.id] + '</strong>');
+  if (c['']) partes.push('Sin valor <strong style="color: var(--ink);">' + c[''] + '</strong>');
+  return partes.join(' · ');
+}
 const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 function fmtFechaCorta(fecha) {
   if (!fecha) return '';
@@ -4596,7 +4669,8 @@ function renderReconocimiento() {
     const porcentaje = puntaje && puntaje.total > 0 ? puntaje.obtenido / puntaje.total : -1;
     const faltasCant = faltasEnPeriodo(emp.id, inicio, fin);
     const estrellasCant = estrellasRecibidasEnPeriodo(emp.id, inicio, fin);
-    return { emp, puntaje, porcentaje, faltasCant, estrellasCant };
+    const estrellasValor = chipsValoresEst(contarPorValorEst(buenasPracticasVisibles().filter(b => b.receptorId === emp.id && b.fecha >= inicio && b.fecha <= fin)));
+    return { emp, puntaje, porcentaje, faltasCant, estrellasCant, estrellasValor };
   });
 
   const porGimnasio = {};
@@ -4620,7 +4694,7 @@ function renderReconocimiento() {
         <p class="name" style="margin-bottom:10px;">${escapeHtml(g)}</p>
         ${lista.map(f => `
           <div class="podio-item">
-            <div>${escapeHtml(f.emp.nombre)}</div>
+            <div>${escapeHtml(f.emp.nombre)}${f.estrellasValor ? '<div style="font-size:11.5px; color: var(--muted); margin-top:2px;">' + f.estrellasValor + '</div>' : ''}</div>
             <div style="display:flex; gap:14px; font-size:12px; color: var(--muted);">
               <span>Evaluación: <strong style="color: var(--ink);">${f.puntaje ? f.puntaje.obtenido + '/' + f.puntaje.total : 'Sin cargar'}</strong></span>
               <span>Faltas: <strong style="color: var(--ink);">${f.faltasCant}</strong></span>
@@ -5308,6 +5382,7 @@ function exportarTodo() {
       'Fecha': b.fecha,
       'Quién la dio': nombreDador(b),
       'Quién la recibió': receptor ? receptor.nombre : '',
+      'Valor': nombreValorEst(b.valor),
       'Gimnasio (de quién recibió)': receptor ? receptor.gimnasio : '',
       'Nota': b.nota || ''
     };
