@@ -578,6 +578,7 @@
       </select>
       <input type="text" id="fBuscarEmp" placeholder="Buscar por nombre, DNI o área...">
       <button class="btn" id="btnNuevoEmp">+ Nuevo empleado</button>
+      <button class="btn secondary" id="btnDuenos" type="button">Dueños</button>
     </div>
     <div class="status" id="statusEmp">Cargando...</div>
     <div class="grid" id="listaEmp"></div>
@@ -1225,6 +1226,27 @@
   </div>
 </div>
 
+<div class="overlay" id="overlayDuenos">
+  <div class="modal">
+    <h2>Dueños</h2>
+    <p style="font-size:13px;color:var(--muted);margin:0 0 12px;">Se cargan aparte de los empleados: no cuentan en el semáforo, las alertas, las evaluaciones, las vacaciones ni los conteos. Aparecen en la app del equipo.</p>
+    <div id="listaDuenos" style="margin-bottom:14px;"></div>
+    <form id="formDueno">
+      <div class="form-row"><label for="dNombre">Nombre y apellido</label><input type="text" id="dNombre" required></div>
+      <div class="form-grid">
+        <div class="form-row"><label for="dDni">DNI</label><input type="text" id="dDni" inputmode="numeric" maxlength="8" placeholder="Sin puntos" required></div>
+        <div class="form-row"><label for="dNac">Fecha de nacimiento</label><input type="date" id="dNac" required></div>
+      </div>
+      <div class="form-row"><label for="dFoto">Foto (opcional)</label><input type="file" id="dFoto" accept="image/*">
+        <div id="dFotoVista" style="margin-top:8px;display:flex;align-items:center;gap:10px;"></div></div>
+      <div class="form-actions" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+        <button type="button" class="btn secondary" id="btnCerrarDuenos">Cerrar</button>
+        <button type="button" class="btn secondary" id="btnLimpiarDueno" style="display:none;">Cancelar edición</button>
+        <button type="button" class="btn" id="btnGuardarDueno">Agregar dueño</button>
+      </div>
+    </form>
+  </div>
+</div>
 <div class="overlay" id="overlayEmp">
   <div class="modal">
     <h2 id="modalTitleEmp">Nuevo empleado</h2>
@@ -1791,6 +1813,7 @@ document.getElementById('lockInput').addEventListener('keydown', (ev) => {
 document.getElementById('lockInput').focus();
 
 let empleados = [];
+let duenos = [];
 let informes = [];
 let reconocimientos = [];
 let faltas = [];
@@ -1831,6 +1854,7 @@ let editingLicId = null;
 let calMes = new Date().getMonth();
 let calAnio = new Date().getFullYear();
 const K_EMP = 'empleados-data';
+const K_DUENOS = 'duenos-data';
 const K_INF = 'informes-data';
 const K_REC = 'reconocimiento-data';
 const K_FAL = 'faltas-data';
@@ -2017,6 +2041,10 @@ async function cargarTodo() {
     const rEmp = await window.storage.get(K_EMP, true);
     empleados = rEmp ? JSON.parse(rEmp.value) : [];
   } catch (e) { empleados = []; }
+  try {
+    const rDu = await window.storage.get(K_DUENOS, true);
+    duenos = rDu ? JSON.parse(rDu.value) : [];
+  } catch (e) { duenos = []; }
   try {
     const rInf = await window.storage.get(K_INF, true);
     informes = rInf ? JSON.parse(rInf.value) : [];
@@ -2402,7 +2430,7 @@ function renderDetalleDashboard() {
     items = buenasPracticas.filter(b => b.fecha && b.fecha.startsWith(mesActual))
       .sort((a,b) => b.fecha.localeCompare(a.fecha))
       .map(b => {
-        const receptor = empleados.find(e => e.id === b.receptorId);
+        const receptor = personaPorId(b.receptorId);
         return `<li>${fmtFecha(b.fecha)} — ${escapeHtml(receptor ? receptor.nombre : 'Empleado eliminado')} <span class="demp">— de ${escapeHtml(b.dadaPor)}</span></li>`;
       });
   } else if (dashboardDetalleActivo === 'antiguedadProm') {
@@ -2619,7 +2647,7 @@ function eventosFicha(e) {
   buenasPracticas.forEach(b => {
     if (b.receptorId === e.id) ev.push({ tipo: 'estrella', sub: 'recibida', fecha: b.fecha, otro: nombreDador(b), texto: b.nota, valor: b.valor });
     else if (b.dadaPorId === e.id) {
-      const r = empleados.find(x => x.id === b.receptorId);
+      const r = personaPorId(b.receptorId);
       ev.push({ tipo: 'estrella', sub: 'dada', fecha: b.fecha, otro: r ? r.nombre : 'Empleado eliminado', texto: b.nota, valor: b.valor });
     }
   });
@@ -2930,6 +2958,83 @@ async function toggleDesvinculado(id) {
     if (!yaDesvinculado) await customAlert('Listo. Ya no figura en ningún lado. Su perfil quedó en el filtro “Desvinculados” de esta pestaña, desde donde podés eliminarlo.');
   }
 }
+
+
+/* ---------- Dueños (aparte de los empleados) ---------- */
+let editingDuenoId = null, duenoFotoTmp = '';
+async function guardarDuenos() {
+  try { await window.storage.set(K_DUENOS, JSON.stringify(duenos), true); return true; }
+  catch (e) { customAlert('No se pudo guardar. Intenta de nuevo.'); return false; }
+}
+function renderDuenos() {
+  const el = document.getElementById('listaDuenos');
+  if (!duenos.length) { el.innerHTML = '<p style="font-size:13px;color:var(--muted);margin:0;">Todavía no cargaste dueños.</p>'; return; }
+  el.innerHTML = duenos.slice().sort((a,b) => a.nombre.localeCompare(b.nombre)).map(d => `
+    <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border,#e5e5e0);">
+      ${d.foto ? `<img src="${d.foto}" alt="" style="width:38px;height:38px;border-radius:50%;object-fit:cover;">` : `<div style="width:38px;height:38px;border-radius:50%;background:rgba(127,127,127,.35);color:inherit;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">${escapeHtml(d.nombre.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase())}</div>`}
+      <div style="flex:1;min-width:0;"><div style="font-weight:600;font-size:14px;">${escapeHtml(d.nombre)}</div>
+        <div style="font-size:12px;color:var(--muted);">DNI ${escapeHtml(d.dni)} · ${d.fechaNacimiento ? fmtFecha(d.fechaNacimiento) : ''}</div></div>
+      <button type="button" class="btn secondary small" onclick="editarDueno('${d.id}')">Editar</button>
+      <button type="button" class="btn danger small" onclick="eliminarDueno('${d.id}')">Eliminar</button>
+    </div>`).join('');
+}
+function pintarFotoDueno() {
+  document.getElementById('dFotoVista').innerHTML = duenoFotoTmp
+    ? `<img src="${duenoFotoTmp}" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover;"><button type="button" class="btn secondary small" id="btnQuitarFotoDueno">Quitar foto</button>` : '';
+  const q = document.getElementById('btnQuitarFotoDueno');
+  if (q) q.onclick = () => { duenoFotoTmp = ''; document.getElementById('dFoto').value = ''; pintarFotoDueno(); };
+}
+function limpiarFormDueno() {
+  editingDuenoId = null; duenoFotoTmp = '';
+  document.getElementById('formDueno').reset();
+  document.getElementById('btnGuardarDueno').textContent = 'Agregar dueño';
+  document.getElementById('btnLimpiarDueno').style.display = 'none';
+  pintarFotoDueno();
+}
+function editarDueno(id) {
+  const d = duenos.find(x => x.id === id); if (!d) return;
+  editingDuenoId = id; duenoFotoTmp = d.foto || '';
+  document.getElementById('dNombre').value = d.nombre; document.getElementById('dDni').value = d.dni;
+  document.getElementById('dNac').value = d.fechaNacimiento || '';
+  document.getElementById('btnGuardarDueno').textContent = 'Guardar cambios';
+  document.getElementById('btnLimpiarDueno').style.display = '';
+  pintarFotoDueno();
+  document.getElementById('dNombre').focus();
+}
+async function eliminarDueno(id) {
+  const d = duenos.find(x => x.id === id); if (!d) return;
+  if (!(await customConfirm('¿Eliminar a ' + d.nombre + ' de la lista de dueños? Ya no va a aparecer en la app del equipo.'))) return;
+  duenos = duenos.filter(x => x.id !== id);
+  if (!(await guardarDuenos())) return;
+  if (editingDuenoId === id) limpiarFormDueno();
+  renderDuenos(); poblarSelectEmpleadosBp(); renderBuenasPracticas();
+}
+document.getElementById('btnDuenos').addEventListener('click', () => { limpiarFormDueno(); renderDuenos(); document.getElementById('overlayDuenos').classList.add('open'); });
+document.getElementById('btnCerrarDuenos').addEventListener('click', () => { document.getElementById('overlayDuenos').classList.remove('open'); limpiarFormDueno(); });
+document.getElementById('btnLimpiarDueno').addEventListener('click', limpiarFormDueno);
+document.getElementById('dDni').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, ''); });
+document.getElementById('dFoto').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { const im = new Image(); im.onload = () => {
+    const s = Math.min(im.width, im.height), c = document.createElement('canvas'); c.width = c.height = 240;
+    c.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 240, 240);
+    duenoFotoTmp = c.toDataURL('image/jpeg', 0.82); pintarFotoDueno(); };
+    im.src = r.result; };
+  r.readAsDataURL(f);
+});
+document.getElementById('btnGuardarDueno').addEventListener('click', async () => {
+  const nombre = document.getElementById('dNombre').value.trim();
+  const dni = document.getElementById('dDni').value.trim();
+  const nac = document.getElementById('dNac').value;
+  if (!nombre || !dni || !nac) { await customAlert('Completá nombre, DNI y fecha de nacimiento.'); return; }
+  if (dni.length < 7) { await customAlert('El DNI tiene que tener 7 u 8 números, sin puntos.'); return; }
+  if (empleados.some(x => x.dni === dni) || duenos.some(x => x.dni === dni && x.id !== editingDuenoId)) { await customAlert('Ya hay una persona cargada con ese DNI.'); return; }
+  const reg = { id: editingDuenoId || (Date.now().toString(36) + Math.random().toString(36).slice(2,7)), nombre, dni, fechaNacimiento: nac, foto: duenoFotoTmp || '' };
+  if (editingDuenoId) duenos = duenos.map(x => x.id === editingDuenoId ? reg : x); else duenos.push(reg);
+  if (!(await guardarDuenos())) return;
+  limpiarFormDueno(); renderDuenos(); poblarSelectEmpleadosBp(); renderBuenasPracticas();
+});
 
 document.getElementById('btnNuevoEmp').addEventListener('click', () => abrirModalEmp(null));
 document.getElementById('btnCancelarEmp').addEventListener('click', cerrarModalEmp);
@@ -3304,8 +3409,9 @@ document.getElementById('fMesEval').addEventListener('change', renderEvaluacione
 document.getElementById('fBuscarEval').addEventListener('input', renderEvaluaciones);
 
 /* ---------- BUENAS PRÁCTICAS (ESTRELLAS) — se cargan desde la página del equipo; acá solo se editan/eliminan por error ---------- */
+function personaPorId(id) { return empleados.find(e => e.id === id) || duenos.find(d => d.id === id); }
 function poblarSelectEmpleadosBp() {
-  const activos = empleados.filter(e => (e.estadoLaboral || 'Activo') === 'Activo');
+  const activos = empleados.filter(e => (e.estadoLaboral || 'Activo') === 'Activo').concat(duenos);
   const opciones = activos.map(e => `<option value="${escapeHtml(e.nombre)}">`).join('');
   document.getElementById('listaBpReceptoresFiltro').innerHTML = opciones;
   document.getElementById('listaBpReceptores').innerHTML = opciones;
@@ -3317,7 +3423,7 @@ function idPorNombreBp(nombre, permitirCoordinacion) {
   const limpio = (nombre || '').trim().toLowerCase();
   if (!limpio) return null;
   if (permitirCoordinacion && limpio === 'coordinación') return 'coordinacion';
-  const emp = empleados.find(e => e.nombre.trim().toLowerCase() === limpio);
+  const emp = empleados.find(e => e.nombre.trim().toLowerCase() === limpio) || duenos.find(d => d.nombre.trim().toLowerCase() === limpio);
   return emp ? emp.id : null;
 }
 
@@ -3326,7 +3432,7 @@ function abrirModalBp(bp) {
   editingBpId = bp.id;
   poblarSelectEmpleadosBp();
   document.getElementById('bpDadaPor').value = nombreDador(bp);
-  document.getElementById('bpReceptor').value = (empleados.find(e => e.id === bp.receptorId) || {}).nombre || '';
+  document.getElementById('bpReceptor').value = (personaPorId(bp.receptorId) || {}).nombre || '';
   document.getElementById('bpFecha').value = bp.fecha;
   document.getElementById('bpNota').value = bp.nota;
   const selV = document.getElementById('bpValor');
@@ -3396,7 +3502,7 @@ document.getElementById('btnGuardarBp').addEventListener('click', async (ev) => 
 
 function nombreDador(bp) {
   if (bp.dadaPorId === 'coordinacion') return 'Coordinación';
-  const emp = empleados.find(e => e.id === bp.dadaPorId);
+  const emp = personaPorId(bp.dadaPorId);
   return emp ? emp.nombre : 'Empleado eliminado';
 }
 
@@ -3409,7 +3515,7 @@ function renderBuenasPracticas() {
 
   let filtradas = buenasPracticas.filter(bp => {
     if (receptorFiltroTexto) {
-      const receptor = empleados.find(e => e.id === bp.receptorId);
+      const receptor = personaPorId(bp.receptorId);
       const nombreReceptor = receptor ? receptor.nombre.toLowerCase() : '';
       if (!nombreReceptor.includes(receptorFiltroTexto)) return false;
     }
@@ -3427,7 +3533,7 @@ function renderBuenasPracticas() {
   }
 
   lista.innerHTML = filtradas.map(bp => {
-    const receptor = empleados.find(e => e.id === bp.receptorId);
+    const receptor = personaPorId(bp.receptorId);
     const nombreReceptor = receptor ? receptor.nombre : 'Empleado eliminado';
     return `
       <div class="card">
@@ -3460,7 +3566,7 @@ function cuatrimestreActualCodigo() {
 
 function nombrePorIdBp(id) {
   if (id === 'coordinacion') return 'Coordinación';
-  const emp = empleados.find(e => e.id === id);
+  const emp = personaPorId(id);
   return emp ? emp.nombre : 'Empleado eliminado';
 }
 
@@ -5327,6 +5433,7 @@ function exportarTodo() {
     return fila;
   });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaEmpleados), 'Empleados');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(duenos.map(d => ({ 'Nombre y apellido': d.nombre, 'DNI': d.dni, 'Fecha de nacimiento': d.fechaNacimiento || '' }))), 'Dueños');
 
   const hojaInformes = informes.map(i => {
     const emp = empleados.find(e => e.id === i.empleadoId);
