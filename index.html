@@ -1030,6 +1030,21 @@
               </div>
             </div>
             <div class="config-block">
+              <h4>Fechas especiales (mensajes de Equipo IM)</h4>
+              <p style="font-size:13px; color: var(--muted); margin:0 0 10px;">Ese día, la app del equipo muestra una tarjeta con el mensaje, firmada por Equipo IM. Se repite todos los años en la misma fecha. Podés editar los textos, apagarlas o agregar otras.</p>
+              <div id="listaFechasEsp"></div>
+              <div style="border-top:1px solid var(--border,#e5e5e0); margin-top:12px; padding-top:12px;">
+                <div style="font-size:13px; font-weight:600; margin-bottom:8px;">Agregar una fecha</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <select id="feDia" aria-label="Día"></select>
+                  <select id="feMes" aria-label="Mes"></select>
+                  <input type="text" id="feTitulo" placeholder="Título (ej: Aniversario de Active)" style="flex:1; min-width:180px;">
+                </div>
+                <textarea id="feMensaje" rows="2" placeholder="Mensaje para el equipo" style="width:100%; margin-bottom:8px;"></textarea>
+                <button class="btn secondary small" id="btnAgregarFechaEsp" type="button">Agregar fecha</button>
+              </div>
+            </div>
+            <div class="config-block">
               <h4>Ubicación de los gimnasios (control de ingreso)</h4>
               <p style="font-size:13px; color: var(--muted); margin:0 0 10px;">Al marcar el ingreso, el teléfono verifica que esté cerca del gimnasio. Lo más preciso es tocar <strong>Usar mi ubicación actual</strong> estando dentro del gimnasio. Mientras un gimnasio no tenga ubicación, se puede marcar desde cualquier lugar.</p>
               <div id="ubicSedes"></div>
@@ -1315,7 +1330,12 @@
           <input type="tel" id="mEmergTelefono">
         </div>
       </div>
-      <div class="form-row">
+      <div class="form-row" style="grid-column:1/-1;">
+          <label for="mFoto">Foto para la app del equipo (opcional)</label>
+          <input type="file" id="mFoto" accept="image/*">
+          <div id="mFotoVista" style="margin-top:8px;display:flex;align-items:center;gap:10px;"></div>
+        </div>
+        <div class="form-row">
         <label>Clases que dicta (si es instructor/a)</label>
         <div id="mClases" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"></div>
       </div>
@@ -1597,6 +1617,9 @@
         </div>
       </div>
       <div class="form-row" style="margin-top:12px;">
+        <label style="display:flex;align-items:center;gap:8px;font-weight:500;"><input type="checkbox" id="evVisible" style="width:18px;height:18px;"> Mostrar este evento en la app del equipo</label>
+      </div>
+      <div class="form-row" style="margin-top:12px;">
         <label for="cevNotas">Notas (opcional)</label>
         <textarea id="cevNotas" rows="3" placeholder="Lugar, temas, quiénes participan..."></textarea>
       </div>
@@ -1837,6 +1860,11 @@ let configSedesUbic = {
 };
 let configTiposEv = ['Reunión de área', 'Evento', 'Reclutamiento', 'Capacitación', 'Otro'];
 let configClases = ['Body Pump', 'RPM', 'Core'];
+let configFechasEsp = [
+  { id: 'fe-ene1', dia: 1, mes: 1, titulo: '¡Feliz año nuevo!', mensaje: 'Empezamos un año nuevo juntos. Gracias por ser parte de este equipo. ¡Que sea un gran año!', activa: true },
+  { id: 'fe-may1', dia: 1, mes: 5, titulo: 'Feliz Día del Trabajador', mensaje: 'Hoy celebramos a quienes hacen que cada día funcione. Gracias por tu trabajo y tu compromiso.', activa: true },
+  { id: 'fe-dic25', dia: 25, mes: 12, titulo: '¡Feliz Navidad!', mensaje: 'Les deseamos salud, buena compañía y muchos motivos para brindar.', activa: true }
+];
 let editingGerAgId = null;
 let editingGerObsId = null;
 let editingGerReuId = null;
@@ -2112,6 +2140,7 @@ async function cargarTodo() {
       if (Array.isArray(cfg.areasCal) && cfg.areasCal.length) configAreasCal = cfg.areasCal;
       if (Array.isArray(cfg.tiposEv) && cfg.tiposEv.length) configTiposEv = cfg.tiposEv;
       if (Array.isArray(cfg.clases)) configClases = cfg.clases;
+      if (Array.isArray(cfg.fechasEsp)) configFechasEsp = cfg.fechasEsp;
       if (cfg.sedesUbic && typeof cfg.sedesUbic === 'object') Object.keys(configSedesUbic).forEach(g => { if (cfg.sedesUbic[g]) configSedesUbic[g] = Object.assign({}, configSedesUbic[g], cfg.sedesUbic[g]); });
       // Limpieza única: Durán ya está en Gerencia, no va en Observaciones. La marca evita repetirlo si se vuelve a agregar a propósito.
       if (!cfg.limpiezaDuran) {
@@ -2154,11 +2183,37 @@ async function cargarTodo() {
   renderObservaciones();
   renderFichadas();
   actualizarBadgeBp();
+  publicarEquipoSoon();
   iniciarListenerBp();
 }
 
+
+/* ---------- Publicación para la app del equipo (Equipo IM): solo datos mínimos, nunca la ficha completa ---------- */
+async function hashDniEquipo(dni) {
+  const b = new TextEncoder().encode('eqim|' + String(dni).replace(/\D/g, ''));
+  const h = await crypto.subtle.digest('SHA-256', b);
+  return Array.from(new Uint8Array(h)).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+let pubEquipoTimer = null;
+function publicarEquipoSoon() { clearTimeout(pubEquipoTimer); pubEquipoTimer = setTimeout(publicarEquipo, 900); }
+async function publicarEquipo() {
+  try {
+    const personas = [];
+    for (const e of empleados) {
+      if ((e.estadoLaboral || 'Activo') !== 'Activo' || !e.dni) continue;
+      personas.push({ id: e.id, n: e.nombre, g: e.gimnasio || '', c: e.clases || [], nac: (e.fechaNacimiento || '').slice(5), ing: e.fechaIngreso || '', h: await hashDniEquipo(e.dni), f: e.tieneFoto ? (e.fotoV || 1) : 0 });
+    }
+    for (const d of duenos) {
+      personas.push({ id: d.id, n: d.nombre, g: '', c: [], nac: (d.fechaNacimiento || '').slice(5), ing: '', h: await hashDniEquipo(d.dni), f: d.foto ? (d.fotoV || 1) : 0, d: 1 });
+    }
+    await window.storage.set('equipo-publico', JSON.stringify({ act: Date.now(), personas }));
+    const evs = (eventosCal || []).filter(x => x.visibleEquipo).map(x => ({ id: x.id, t: x.titulo, d: x.fecha, f: x.fechaFin || '', h: x.hora || '', g: x.gimnasio || 'Todos', tipo: x.tipo || '' }));
+    await window.storage.set('equipo-eventos', JSON.stringify(evs));
+    await window.storage.set('equipo-fechas', JSON.stringify(configFechasEsp.filter(f => f.activa)));
+  } catch (e) { console.error('publicarEquipo', e); }
+}
 async function guardarEmpleados() {
-  try { await window.storage.set(K_EMP, JSON.stringify(empleados), true); return true; }
+  try { await window.storage.set(K_EMP, JSON.stringify(empleados), true); publicarEquipoSoon(); return true; }
   catch (e) { customAlert('No se pudo guardar. Intenta de nuevo.'); return false; }
 }
 async function guardarInformes() {
@@ -2837,6 +2892,32 @@ function toggleBloque(id) {
   if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
 }
 
+let empFotoNueva = null, empFotoQuitar = false, empFotoActual = '';
+function recortarFotoArchivo(file, cb) {
+  const r = new FileReader();
+  r.onload = () => { const im = new Image(); im.onload = () => {
+    const s = Math.min(im.width, im.height), c = document.createElement('canvas'); c.width = c.height = 240;
+    c.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 240, 240);
+    cb(c.toDataURL('image/jpeg', 0.82)); }; im.src = r.result; };
+  r.readAsDataURL(file);
+}
+function pintarFotoEmp() {
+  const src = empFotoNueva || (!empFotoQuitar ? empFotoActual : '');
+  document.getElementById('mFotoVista').innerHTML = src
+    ? `<img src="${src}" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover;"><button type="button" class="btn secondary small" id="btnQuitarFotoEmp">Quitar foto</button>` : '';
+  const q = document.getElementById('btnQuitarFotoEmp');
+  if (q) q.onclick = () => { empFotoNueva = null; empFotoQuitar = true; document.getElementById('mFoto').value = ''; pintarFotoEmp(); };
+}
+document.getElementById('mFoto').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  recortarFotoArchivo(f, d => { empFotoNueva = d; empFotoQuitar = false; pintarFotoEmp(); });
+});
+async function cargarFotoEmp(id) {
+  empFotoNueva = null; empFotoQuitar = false; empFotoActual = '';
+  pintarFotoEmp();
+  if (!id) return;
+  try { const r = await window.storage.get('foto-' + id); if (r) { empFotoActual = r.value; pintarFotoEmp(); } } catch (e) {}
+}
 function poblarClasesEmp(sel) {
   const cont = document.getElementById('mClases'); if (!cont) return;
   if (!sel) sel = Array.from(cont.querySelectorAll('input:checked')).map(i => i.value);
@@ -2854,6 +2935,7 @@ function abrirModalEmp(e) {
   document.getElementById('mDireccion').value = e ? (e.direccion || '') : '';
   document.getElementById('mFechaIngreso').value = e ? (e.fechaIngreso || '') : '';
   poblarClasesEmp(e && Array.isArray(e.clases) ? e.clases : []);
+  cargarFotoEmp(e ? e.id : null);
   document.getElementById('mFechaNacimiento').value = e ? (e.fechaNacimiento || '') : '';
   document.getElementById('mTelefono').value = e ? e.telefono : '';
   document.getElementById('mContacto').value = e ? e.contacto : '';
@@ -2963,7 +3045,7 @@ async function toggleDesvinculado(id) {
 /* ---------- Dueños (aparte de los empleados) ---------- */
 let editingDuenoId = null, duenoFotoTmp = '';
 async function guardarDuenos() {
-  try { await window.storage.set(K_DUENOS, JSON.stringify(duenos), true); return true; }
+  try { await window.storage.set(K_DUENOS, JSON.stringify(duenos), true); publicarEquipoSoon(); return true; }
   catch (e) { customAlert('No se pudo guardar. Intenta de nuevo.'); return false; }
 }
 function renderDuenos() {
@@ -3030,7 +3112,13 @@ document.getElementById('btnGuardarDueno').addEventListener('click', async () =>
   if (!nombre || !dni || !nac) { await customAlert('Completá nombre, DNI y fecha de nacimiento.'); return; }
   if (dni.length < 7) { await customAlert('El DNI tiene que tener 7 u 8 números, sin puntos.'); return; }
   if (empleados.some(x => x.dni === dni) || duenos.some(x => x.dni === dni && x.id !== editingDuenoId)) { await customAlert('Ya hay una persona cargada con ese DNI.'); return; }
+  const previo = editingDuenoId ? duenos.find(x => x.id === editingDuenoId) : null;
   const reg = { id: editingDuenoId || (Date.now().toString(36) + Math.random().toString(36).slice(2,7)), nombre, dni, fechaNacimiento: nac, foto: duenoFotoTmp || '' };
+  const fotoCambio = (duenoFotoTmp || '') !== ((previo && previo.foto) || '');
+  reg.fotoV = fotoCambio ? Date.now() : ((previo && previo.fotoV) || 0);
+  try {
+    if (fotoCambio) { if (duenoFotoTmp) await window.storage.set('foto-' + reg.id, duenoFotoTmp); else await window.storage.delete('foto-' + reg.id); }
+  } catch (e) { await customAlert('No se pudo guardar la foto. Probá de nuevo.'); return; }
   if (editingDuenoId) duenos = duenos.map(x => x.id === editingDuenoId ? reg : x); else duenos.push(reg);
   if (!(await guardarDuenos())) return;
   limpiarFormDueno(); renderDuenos(); poblarSelectEmpleadosBp(); renderBuenasPracticas();
@@ -3072,8 +3160,14 @@ document.getElementById('btnGuardarEmp').addEventListener('click', async (ev) =>
     responsable: document.getElementById('mResponsable').value.trim(),
     periodoPruebaManual: document.getElementById('mPeriodoPrueba').checked,
     estadoLaboral: existente ? (existente.estadoLaboral || 'Activo') : 'Activo',
-    fechaDesvinculacion: existente ? (existente.fechaDesvinculacion || '') : ''
+    fechaDesvinculacion: existente ? (existente.fechaDesvinculacion || '') : '',
+    tieneFoto: empFotoNueva ? true : (empFotoQuitar ? false : !!(existente && existente.tieneFoto)),
+    fotoV: (empFotoNueva || empFotoQuitar) ? Date.now() : (existente ? (existente.fotoV || 0) : 0)
   };
+  try {
+    if (empFotoNueva) await window.storage.set('foto-' + data.id, empFotoNueva);
+    else if (empFotoQuitar) await window.storage.delete('foto-' + data.id);
+  } catch (e) { await customAlert('No se pudo guardar la foto. Probá de nuevo.'); return; }
 
   if (editingEmpId) { empleados = empleados.map(x => x.id === editingEmpId ? data : x); }
   else { empleados.push(data); }
@@ -4144,6 +4238,7 @@ async function modificarEventos(mutar) {
   try { await window.storage.set(K_EVENTOS, JSON.stringify(nueva), true); }
   catch (e) { await customAlert('No se pudo guardar. Probá de nuevo.'); return false; }
   eventosCal = nueva;
+  publicarEquipoSoon();
   return true;
 }
 async function refrescarEventosDesdeBase() {
@@ -4165,6 +4260,7 @@ function abrirModalEv(x, fechaInicial) {
   asegurar('evTipo', x ? x.tipo : tipoSel);
   document.getElementById('evGim').value = x ? (x.gimnasio || '') : '';
   document.getElementById('cevNotas').value = x ? (x.notas || '') : '';
+  document.getElementById('evVisible').checked = !!(x && x.visibleEquipo);
   document.getElementById('btnEliminarEv').style.display = x ? 'inline-block' : 'none';
   document.getElementById('formErrorEv').style.display = 'none';
   document.getElementById('overlayEv').classList.add('open');
@@ -4230,7 +4326,7 @@ document.getElementById('btnGuardarEv').addEventListener('click', async (ev) => 
   if (fechaFin === fecha) fechaFin = '';
   errEl.style.display = 'none';
   const id = editingEvId;
-  const datos = { titulo, fecha, fechaFin, hora, area, tipo, gimnasio, notas };
+  const datos = { titulo, fecha, fechaFin, hora, area, tipo, gimnasio, notas, visibleEquipo: document.getElementById('evVisible').checked };
   const ok = await modificarEventos(arr => id
     ? arr.map(x => x.id === id ? Object.assign({}, x, datos) : x)
     : arr.concat([Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), creadoEn: Date.now() }, datos)]));
@@ -4412,10 +4508,11 @@ async function guardarConfigSistema(silencioso) {
     areasCal: configAreasCal,
     tiposEv: configTiposEv,
     clases: configClases,
+    fechasEsp: configFechasEsp,
     sedesUbic: configSedesUbic,
     limpiezaDuran: true
   };
-  try { await window.storage.set(K_CONFIG, JSON.stringify(cfg), true); return true; }
+  try { await window.storage.set(K_CONFIG, JSON.stringify(cfg), true); publicarEquipoSoon(); return true; }
   catch (e) { if (!silencioso) customAlert('No se pudo guardar el cambio. Probá de nuevo.'); return false; }
 }
 
@@ -4488,7 +4585,58 @@ function renderChipsConfig(clave) {
 }
 function renderTodosLosChipsConfig() {
   Object.keys(CONFIG_LISTAS).forEach(renderChipsConfig);
+  poblarFechaEspForm(); renderFechasEsp();
 }
+
+/* ---------- Fechas especiales (mensajes de Equipo IM) ---------- */
+const MESES_FE = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function renderFechasEsp() {
+  const cont = document.getElementById('listaFechasEsp'); if (!cont) return;
+  const orden = configFechasEsp.slice().sort((a,b) => a.mes - b.mes || a.dia - b.dia);
+  if (!orden.length) { cont.innerHTML = '<p style="font-size:13px;color:var(--muted);margin:0;">No hay fechas cargadas.</p>'; return; }
+  cont.innerHTML = orden.map(f => `
+    <div data-fe="${f.id}" style="border:1px solid var(--border,#e5e5e0); border-radius:10px; padding:10px 12px; margin-bottom:8px;">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px;">
+        <label style="display:flex; align-items:center; gap:6px; font-size:13px;"><input type="checkbox" data-fe-campo="activa" ${f.activa ? 'checked' : ''}> Activa</label>
+        <b style="font-size:13px;">${f.dia} de ${MESES_FE[f.mes - 1]}</b>
+        <button type="button" class="btn danger small" style="margin-left:auto;" data-fe-borrar="${f.id}">Eliminar</button>
+      </div>
+      <input type="text" data-fe-campo="titulo" value="${escapeHtml(f.titulo)}" style="width:100%; margin-bottom:6px;">
+      <textarea data-fe-campo="mensaje" rows="2" style="width:100%;">${escapeHtml(f.mensaje)}</textarea>
+    </div>`).join('');
+}
+function poblarFechaEspForm() {
+  const d = document.getElementById('feDia'), m = document.getElementById('feMes'); if (!d || d.dataset.listo) return;
+  d.innerHTML = Array.from({length:31}, (_, i) => `<option value="${i+1}">${i+1}</option>`).join('');
+  m.innerHTML = MESES_FE.map((n, i) => `<option value="${i+1}">${n}</option>`).join('');
+  d.dataset.listo = '1';
+}
+document.addEventListener('change', async e => {
+  const campo = e.target.getAttribute && e.target.getAttribute('data-fe-campo'); if (!campo) return;
+  const fila = e.target.closest('[data-fe]'); const f = configFechasEsp.find(x => x.id === fila.dataset.fe); if (!f) return;
+  if (campo === 'activa') f.activa = e.target.checked;
+  else { const v = e.target.value.trim(); if (!v) { e.target.value = f[campo]; return; } f[campo] = v; }
+  await guardarConfigSistema();
+});
+document.addEventListener('click', async e => {
+  const id = e.target.getAttribute && e.target.getAttribute('data-fe-borrar'); if (!id) return;
+  const f = configFechasEsp.find(x => x.id === id); if (!f) return;
+  if (!(await customConfirm('¿Eliminar la fecha "' + f.titulo + '"?'))) return;
+  configFechasEsp = configFechasEsp.filter(x => x.id !== id);
+  if (await guardarConfigSistema()) renderFechasEsp();
+});
+document.getElementById('btnAgregarFechaEsp').addEventListener('click', async () => {
+  const dia = +document.getElementById('feDia').value, mes = +document.getElementById('feMes').value;
+  const titulo = document.getElementById('feTitulo').value.trim(), mensaje = document.getElementById('feMensaje').value.trim();
+  if (!titulo || !mensaje) { await customAlert('Completá el título y el mensaje.'); return; }
+  const prueba = new Date(2024, mes - 1, dia); // 2024 es bisiesto: acepta el 29 de febrero
+  if (prueba.getMonth() !== mes - 1) { await customAlert('Esa fecha no existe. Revisá el día y el mes.'); return; }
+  configFechasEsp.push({ id: 'fe-' + Date.now().toString(36), dia, mes, titulo, mensaje, activa: true });
+  if (!(await guardarConfigSistema())) return;
+  document.getElementById('feTitulo').value = ''; document.getElementById('feMensaje').value = '';
+  renderFechasEsp();
+});
+
 
 async function agregarItemConfig(clave) {
   const def = CONFIG_LISTAS[clave];
